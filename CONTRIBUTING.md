@@ -54,7 +54,7 @@ Please add a screenshot to your pull request.
 - Keep each pull request to one change, and say how you checked it.
 - `npm test` must pass (it also runs on GitHub for every pull request).
 - For changes to `public/core/`, add or update a test in `test/core.test.js`.
-- Keep the app working from a subfolder (the web version runs at `/pdftint/`): use relative paths only.
+- Keep the app working from a subfolder (the online demo runs at `/pdftint/`): use relative paths only.
 - No new runtime dependencies without discussing it in an issue first.
 
 ## Releasing (maintainers)
@@ -62,4 +62,4 @@ Please add a screenshot to your pull request.
 1. Update the version in `package.json` and add a section to `CHANGELOG.md`.
 2. Commit, then tag and push: `git tag v0.2.0 && git push origin main v0.2.0`.
 3. The **Release** workflow tests, builds and publishes the release with its downloads.
-   The **Web version** workflow deploys `main` to GitHub Pages.
+   The **Web version** workflow deploys `main` to GitHub Pages (the online demo).

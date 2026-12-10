@@ -18,8 +18,8 @@ First public release.
 - Reading progress bar, and pdftint remembers your place in every book.
 
 ### Use it anywhere
-- Web version: runs in the browser from GitHub Pages, nothing to install, the PDF never leaves
-  your device.
+- Online demo at https://mouabbi.github.io/pdftint/: nothing to install, and the PDF never
+  leaves your device.
 - Desktop app: a tiny local Node.js server. On Windows it opens in its own Edge/Chrome window
   (`pdftint.vbs`); elsewhere `node server.js --app` opens a browser tab.
 
