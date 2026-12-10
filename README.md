@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="pdftint logo" width="112">
+</p>
+
 <h1 align="center">pdftint</h1>
 
 <p align="center">
@@ -6,51 +10,97 @@
 </p>
 
 <p align="center">
-  <a href="https://mouabbi.github.io/pdftint/"><b>Online demo</b></a> ·
-  <a href="https://github.com/mouabbi/pdftint/releases/latest">Download</a> ·
-  <a href="#user-manual">User manual</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="https://mouabbi.github.io/pdftint/"><img alt="Try the online demo" src="https://img.shields.io/badge/Try_the_online_demo-5b4636?style=for-the-badge&logoColor=f4ecd8"></a>
+  &nbsp;
+  <a href="https://github.com/mouabbi/pdftint/releases/latest"><img alt="Download the desktop app" src="https://img.shields.io/badge/Download-2b2a33?style=for-the-badge"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/mouabbi/pdftint/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/mouabbi/pdftint/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mouabbi/pdftint/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mouabbi/pdftint"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/mouabbi/pdftint"></a>
+  <a href="https://github.com/mouabbi/pdftint/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mouabbi/pdftint?color=5b4636"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/mouabbi/pdftint?color=5b4636"></a>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/hero.png" alt="The same PDF page shown in its original colors and in pdftint's Night theme, where the blue heading, yellow highlight, link and chart colors are remapped to match the dark page" width="900">
+  <a href="#-features">Features</a> ·
+  <a href="#-get-pdftint">Get pdftint</a> ·
+  <a href="#-user-manual">User manual</a> ·
+  <a href="#-questions">Questions</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/hero.png" alt="pdftint showing a book chapter in the Night theme, with the colors panel open: the heading, highlight, link and chart colors are remapped to fit the dark page" width="900">
 </p>
 
 Most PDFs are made for paper: black text on a bright white page. On a screen, that white page
-shines straight into your eyes. pdftint redraws every page in the colors you choose. Rather than
-just inverting the page, it finds the colors the document uses and gives each one a matching
-color that stays readable on your theme.
+shines straight into your eyes, especially at night. **pdftint redraws every page in the colors
+you choose.** Rather than just inverting the page, it finds the colors the document uses and gives
+each one a matching color that stays readable on your theme.
 
-## Features
+## ✨ Features
 
-- 🎨 **12 reading themes**, from Sepia and Soft paper to Night, Nord and Solarized, or any page and
-  text color you like.
-- 🔗 **Smart color remapping**: headings, links, highlights and charts keep their meaning on light
-  and dark themes. You can change any of them.
-- 🌙 **Eye comfort sliders**: lower the brightness and add warmth, a night-light tint that cuts blue
-  light. Changes show instantly.
-- 📖 **Focus mode**: hide everything but the page. A thin bar shows how far you've read.
-- 🔖 **Remembers your place** in every book, and your theme.
-- 🔒 **Private by design**: your PDF never leaves your computer. No upload, no account, no tracking.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>🎨 12 reading themes</h3>
+      From <i>Sepia</i> and <i>Soft paper</i> for the day to <i>Night</i>, <i>Nord</i> and
+      <i>Solarized</i> for the evening. Or pick any page and text color you like.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🔗 Smart color remapping</h3>
+      Headings, links, highlights and charts keep their meaning on light and dark themes.
+      You can change any of them.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🌙 Eye comfort</h3>
+      Lower the brightness and add warmth, a night-light tint that cuts blue light.
+      Changes show instantly.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>📖 Focus mode</h3>
+      Hide everything but the page. A thin bar shows how far you've read.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🔖 Remembers your place</h3>
+      Open a book again and you're back on the page where you stopped, in your theme.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🔒 Private by design</h3>
+      Your PDF never leaves your computer. No upload, no account, no tracking.
+    </td>
+  </tr>
+</table>
+
+### Why not just invert the colors?
+
+Many readers have a "dark mode" that simply inverts the page. That works for black text, but it
+turns every other color into its opposite: blue links become orange, a yellow highlight becomes
+dark blue. pdftint does more:
+
+| | Plain color inversion | pdftint |
+|---|:---:|:---:|
+| Dark page with light text | ✅ | ✅ |
+| Links and headings keep their hue (blue stays blue) | ❌ | ✅ |
+| Choose your own page and text colors | ❌ | ✅ |
+| Change any color the book uses | ❌ | ✅ |
+| Warm, dimmed view for the evening | ❌ | ✅ |
+| Remembers your theme, and your page in each book | ❌ | ✅ |
 
 <p align="center">
-  <img src="docs/screenshots/themes.png" alt="The same chapter heading shown in six themes: Sepia, Mint, Dusk, Nord, Solarized and Forest" width="900">
+  <img src="docs/screenshots/eye-comfort.png" alt="pdftint in the Sepia theme with the eye comfort sliders set to 88% brightness and 55% warmth" width="900">
 </p>
 
-## Get pdftint
+## 🚀 Get pdftint
 
 ### Online demo
 
 **👉 https://mouabbi.github.io/pdftint/**
 
 Nothing to install. Open the link, click **Open PDF** (or drag a PDF onto the page) and pick a
-theme. The [user manual](#user-manual) below explains every control. Your PDF is opened on your
+theme. The [user manual](#-user-manual) below explains every control. Your PDF is opened on your
 own computer and is never uploaded.
 
 ### Desktop app
@@ -83,24 +133,24 @@ npm start                        # start the app, then open a PDF
 node server.js book.pdf --app    # or open a book directly
 ```
 
-## User manual
+## 📘 User manual
 
 <p align="center">
-  <img src="docs/screenshots/tour.png" alt="pdftint with numbered callouts: 1 Open PDF, 2 pages, 3 zoom, 4 focus mode, 5 Colors button, 6 eye comfort sliders, 7 themes, 8 page and text colors, 9 colors found in the book, 10 Reset and Apply theme" width="900">
+  <img src="docs/screenshots/start.png" alt="The pdftint start screen with an Open PDF button and the keyboard shortcuts" width="900">
 </p>
 
-| | Control | What it does |
-|---|---|---|
-| 1 | **Open PDF** | Choose a PDF from your computer. |
-| 2 | **Pages** | **‹** and **›** go back and forward one page. The box shows the current page: type a number and press Enter to jump there. |
-| 3 | **Zoom** | **−** and **+** zoom out and in. **Fit** (it shows the zoom percentage once you zoom) fits the page to the window width, up to a comfortable reading size. |
-| 4 | **Focus mode** | Hides the toolbar so only the page is left. |
-| 5 | **Colors** | Opens and closes the colors panel. |
-| 6 | **Eye comfort** | Brightness and warmth sliders. They change the view instantly. |
-| 7 | **Theme** | Click a theme to apply it right away. |
-| 8 | **Page and text** | Choose your own page color and text color. |
-| 9 | **Colors found in this book** | Every color pdftint found in the document, and the color it becomes. |
-| 10 | **Reset / Apply theme** | Apply theme makes your changes from 8 and 9 take effect. Reset goes back to the suggested book colors (click Apply theme after it). |
+| Control | What it does |
+|---|---|
+| **Open PDF** | Choose a PDF from your computer. |
+| **Pages** | **‹** and **›** go back and forward one page. The box shows the current page: type a number and press Enter to jump there. |
+| **Zoom** | **−** and **+** zoom out and in. **Fit** (it shows the zoom percentage once you zoom) fits the page to the window width, up to a comfortable reading size. |
+| **Focus mode** | Hides the toolbar so only the page is left. |
+| **Colors** | Opens and closes the colors panel. |
+| **Eye comfort** | Brightness and warmth sliders. They change the view instantly. |
+| **Theme** | Click a theme to apply it right away. |
+| **Page and text** | Choose your own page color and text color. |
+| **Colors found in this book** | Every color pdftint found in the document, and the color it becomes. |
+| **Reset / Apply theme** | Apply theme makes your changes to page, text and book colors take effect. Reset goes back to the suggested book colors (click Apply theme after it). |
 
 ### Open a PDF
 
@@ -117,7 +167,7 @@ the panel.
 
 ### Pick a theme
 
-In the **Colors** panel, in the **Theme** section (7 in the picture), click a theme card. The
+In the **Colors** panel, in the **Theme** section, click a theme card. The
 pages change immediately.
 
 - **For daytime**: *Sepia*, *Soft paper*, *Mint*, *Sky* or *Rose*. A light page without the cold
@@ -128,9 +178,9 @@ pages change immediately.
 
 ### Fine-tune the colors (optional)
 
-- **Page and text** (8): click the round swatch next to *Page* or *Text* to pick any color. The
+- **Page and text**: click the round swatch next to *Page* or *Text* to pick any color. The
   small square on the left shows the color the PDF used.
-- **Colors found in this book** (9): each row is a color used in the document (for example *blue*
+- **Colors found in this book**: each row is a color used in the document (for example *blue*
   for links, *light yellow* for highlights). The percentage shows how much of the book uses it. The
   round swatch on the right is the color it becomes: pdftint suggests one that fits your theme,
   and you can click it to choose your own. **↺** goes back to the suggestion.
@@ -138,14 +188,14 @@ pages change immediately.
   calmest possible page. Highlights and colored charts lose their color, so use it for books
   where color doesn't matter, such as scanned books.
 
-Then click **Apply theme** (10) to see the result. If you close the panel without clicking Apply
+Then click **Apply theme** to see the result. If you close the panel without clicking Apply
 theme, these changes are dropped. To go back to pdftint's suggested colors, click **Reset** and
 then **Apply theme**. Reset also turns off *Two colors only*. To undo your own page or text
 color, click a theme card.
 
 ### Rest your eyes
 
-At the top of the panel, **Eye comfort** (6) works on top of any theme and changes the view
+At the top of the panel, **Eye comfort** works on top of any theme and changes the view
 instantly. You don't need to click Apply.
 
 - **Brightness** (50–100%) dims the pages.
@@ -186,23 +236,42 @@ desktop app each keep their own memory, and nothing follows you to another compu
 On a Mac, use `Cmd` instead of `Ctrl` for the keys above. To zoom with the mouse, hold `Ctrl`
 (not `Cmd`) while you scroll, or pinch on the trackpad.
 
-## Questions
+## ❓ Questions
 
-**Is my PDF uploaded anywhere?**
+<details>
+<summary><b>Is my PDF uploaded anywhere?</b></summary>
+
 No. In both the online demo and the desktop app, the PDF is opened and drawn on your own
 computer. It is never sent over the internet.
+</details>
 
-**Does pdftint change my PDF file?**
+<details>
+<summary><b>Does pdftint change my PDF file?</b></summary>
+
 No. It only changes how the pages look on screen. The file stays exactly as it was.
+</details>
 
-**Why do some colors look different from what I expected?**
+<details>
+<summary><b>Why do some colors look different from what I expected?</b></summary>
+
 pdftint suggests a color for each color it finds, to keep it readable on your theme. If you
 prefer another one, change it under *Colors found in this book* and click **Apply theme**.
+</details>
 
-**Which browsers work?**
-pdftint is tested in Microsoft Edge, which uses the same engine as Google Chrome. It should work in any up-to-date browser.
+<details>
+<summary><b>Which browsers work?</b></summary>
 
-## How it works
+pdftint is tested in Microsoft Edge, which uses the same engine as Google Chrome. It should work
+in any up-to-date browser.
+</details>
+
+<details>
+<summary><b>Is it free?</b></summary>
+
+Yes. pdftint is free and open source under the MIT license.
+</details>
+
+## ⚙️ How it works
 
 - Pages are drawn with [pdf.js](https://mozilla.github.io/pdf.js/), only the ones near the screen.
 - Each drawn page is recolored pixel by pixel. Grays map from black → your text color and
@@ -212,11 +281,13 @@ pdftint is tested in Microsoft Edge, which uses the same engine as Google Chrome
 - The desktop app is a tiny local server (`server.js`, no dependencies) that only answers your own
   computer (`127.0.0.1`). The online demo is the same app as static files.
 
-## Contributing
+## 🤝 Contributing
 
 Ideas, bug reports and pull requests are welcome. Adding a theme is a one-line change.
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
+If pdftint makes reading easier on your eyes, a ⭐ on GitHub helps other people find it.
+
+## 📄 License
 
 [MIT](LICENSE). pdf.js is © Mozilla, [Apache-2.0](https://github.com/mozilla/pdf.js/blob/master/LICENSE).

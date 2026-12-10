@@ -47,9 +47,12 @@ jobs:
           ' CHANGELOG.md > notes.md
           test -s notes.md || echo "See CHANGELOG.md" > notes.md
       - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/pdftint-$VERSION.zip" "dist/pdftint-$VERSION-web.zip" \
-            --title "pdftint $VERSION" --notes-file notes.md
+        uses: softprops/action-gh-release@v2
+        with:
+          name: pdftint ${{ env.VERSION }}
+          body_path: notes.md
+          fail_on_unmatched_files: true
+          make_latest: "true"
+          files: |
+            dist/pdftint-${{ env.VERSION }}.zip
+            dist/pdftint-${{ env.VERSION }}-web.zip
