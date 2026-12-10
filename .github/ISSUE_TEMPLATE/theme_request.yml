@@ -1,0 +1,23 @@
+name: Theme idea
+description: Suggest a new color theme
+labels: [theme]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Theme name
+      placeholder: e.g. Paper night
+    validations:
+      required: true
+  - type: input
+    id: colors
+    attributes:
+      label: Page color and text color
+      placeholder: e.g. page #1e1e2e, text #cdd6f4
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why this theme?
+      description: When would you use it? You can also open a pull request that adds it to public/themes.json yourself.

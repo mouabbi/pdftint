@@ -1,0 +1,14 @@
+[
+  { "id": "original", "name": "Original", "page": "#ffffff", "text": "#000000" },
+  { "id": "sepia", "name": "Sepia", "page": "#f4ecd8", "text": "#5b4636" },
+  { "id": "paper", "name": "Soft paper", "page": "#faf8f2", "text": "#2d2a26" },
+  { "id": "mint", "name": "Mint", "page": "#e4f1e6", "text": "#1e3a2b" },
+  { "id": "sky", "name": "Sky", "page": "#e6eef7", "text": "#1d2b3a" },
+  { "id": "rose", "name": "Rose", "page": "#f8ebe8", "text": "#4a2c2a" },
+  { "id": "dusk", "name": "Dusk", "page": "#2b2a33", "text": "#e4dfd3" },
+  { "id": "night", "name": "Night", "page": "#141414", "text": "#cfcfcf" },
+  { "id": "nord", "name": "Nord", "page": "#2e3440", "text": "#d8dee9" },
+  { "id": "solarized", "name": "Solarized", "page": "#002b36", "text": "#a3b1b1" },
+  { "id": "forest", "name": "Forest", "page": "#1b2420", "text": "#cfe0c8" },
+  { "id": "amber", "name": "Amber", "page": "#1c1a14", "text": "#e8c37a" }
+]

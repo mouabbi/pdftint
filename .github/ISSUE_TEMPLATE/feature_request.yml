@@ -1,0 +1,11 @@
+name: Feature idea
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would make reading better?
+      description: Describe the problem first, then your idea.
+    validations:
+      required: true

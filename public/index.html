@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pdftint</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='3' width='22' height='26' rx='3' fill='%23f4ecd8' stroke='%235b4636' stroke-width='2'/><path d='M10 11h12M10 16h12M10 21h8' stroke='%235b4636' stroke-width='2'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="bar">
+    <button id="open" class="primary" title="Open a PDF (Ctrl+O)" aria-label="Open PDF">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A1.5 1.5 0 0 1 5.5 5H9l2 2h7.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/></svg>
+      <span class="label">Open PDF</span>
+    </button>
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <span id="title"></span>
+
+    <div class="grp doc-only" role="group" aria-label="Pages">
+      <button id="prev" class="icon" title="Previous page (←)" aria-label="Previous page">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>
+      </button>
+      <input id="pageNum" type="number" min="1" step="1" value="1" title="Go to page" aria-label="Page number">
+      <span id="pageCount">/ 0</span>
+      <button id="next" class="icon" title="Next page (→)" aria-label="Next page">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+
+    <div class="grp doc-only" role="group" aria-label="Zoom">
+      <button id="zoomOut" class="icon" title="Zoom out (Ctrl −)" aria-label="Zoom out">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>
+      </button>
+      <button id="zoomLabel" title="Fit to width (Ctrl 0)">Fit</button>
+      <button id="zoomIn" class="icon" title="Zoom in (Ctrl +)" aria-label="Zoom in">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
+      </button>
+    </div>
+
+    <div class="grp">
+      <button id="focusBtn" class="icon doc-only" title="Focus mode: hide the toolbar (F)" aria-label="Focus mode" aria-pressed="false">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>
+      </button>
+      <button id="colorsBtn" title="Colors and theme (C)" aria-label="Colors and theme" aria-controls="panel" aria-expanded="false">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
+        <span class="label">Colors</span>
+      </button>
+    </div>
+  </header>
+
+  <div id="body">
+    <div id="progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+
+    <main id="viewer" tabindex="-1">
+      <div id="pages"></div>
+      <div id="empty">
+        <div class="welcome">
+          <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="3" width="22" height="26" rx="3"/><path d="M10 11h12M10 16h12M10 21h8"/></svg>
+          <h1>pdftint</h1>
+          <p class="lead">Read any PDF in calm colors that are easy on your eyes.</p>
+          <button id="openWelcome" class="primary big">Open PDF</button>
+          <p class="hint">or drop a PDF anywhere in this window. It stays on your device.</p>
+          <p id="openError" class="error" role="alert"></p>
+          <dl class="keys">
+            <div><dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Open</dd></div>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Pages</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom</dd></div>
+            <div><dt><kbd>C</kbd></dt><dd>Colors</dd></div>
+            <div><dt><kbd>F</kbd></dt><dd>Focus mode</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Close / exit</dd></div>
+          </dl>
+        </div>
+      </div>
+    </main>
+
+    <div id="drop" aria-hidden="true"><p>Drop the PDF to open it</p></div>
+
+    <aside id="panel" aria-label="Colors" hidden>
+      <div class="panel-head">
+        <h2>Colors</h2>
+        <button id="closePanel" class="icon" title="Close (Esc)" aria-label="Close colors panel">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+        </button>
+      </div>
+
+      <section class="comfort">
+        <h3>Eye comfort <small>changes show right away</small>
+          <button id="resetComfort" class="link" title="Back to full brightness, no warmth" hidden>Reset</button>
+        </h3>
+        <label class="slider" for="brightness">
+          <span>Brightness</span>
+          <input type="range" id="brightness" min="50" max="100" step="1">
+          <output id="brightnessVal" for="brightness"></output>
+        </label>
+        <label class="slider" for="warmth">
+          <span>Warmth</span>
+          <input type="range" id="warmth" min="0" max="100" step="1">
+          <output id="warmthVal" for="warmth"></output>
+        </label>
+      </section>
+
+      <section>
+        <h3>1 · Theme</h3>
+        <div id="themes" class="themes"></div>
+      </section>
+
+      <section>
+        <h3>2 · Page and text</h3>
+        <div class="map-row">
+          <span class="chip" id="detPaper"></span><span class="lbl">Page</span>
+          <span class="arrow" aria-hidden="true">→</span>
+          <label class="swatch" title="Page color"><input type="color" id="bgPick" aria-label="Page color"></label>
+        </div>
+        <div class="map-row">
+          <span class="chip" id="detText"></span><span class="lbl">Text</span>
+          <span class="arrow" aria-hidden="true">→</span>
+          <label class="swatch" title="Text color"><input type="color" id="fgPick" aria-label="Text color"></label>
+        </div>
+      </section>
+
+      <section>
+        <h3>3 · Colors found in this book</h3>
+        <div id="accents"></div>
+        <label class="check"><input type="checkbox" id="mono"> Two colors only (turn every color into text color)</label>
+      </section>
+
+      <div class="actions">
+        <button id="resetColors" title="Forget your color changes">Reset</button>
+        <button id="apply" class="primary">Apply theme</button>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

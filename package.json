@@ -1,0 +1,20 @@
+{
+  "name": "pdftint",
+  "version": "0.1.0",
+  "description": "Read any PDF in the colors you like: dark mode, sepia or your own theme, with every color in the book remapped to fit.",
+  "keywords": ["pdf", "pdf-reader", "dark-mode", "sepia", "theme", "recolor", "eye-strain", "pdfjs"],
+  "license": "MIT",
+  "type": "module",
+  "main": "server.js",
+  "bin": { "pdftint": "server.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js --app",
+    "test": "node --test",
+    "build": "node scripts/build.js"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^6.5.438"
+  },
+  "private": true
+}

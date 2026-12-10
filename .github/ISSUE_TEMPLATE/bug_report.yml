@@ -1,0 +1,35 @@
+name: Bug report
+description: Something doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: Which version?
+      options:
+        - Web version (in the browser)
+        - Local app (npm start / pdftint.vbs)
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: e.g. Edge 131 on Windows 11
+  - type: textarea
+    id: pdf
+    attributes:
+      label: About the PDF
+      description: If it's about one PDF, say where it's from (a link if it's public) and which page. Please don't attach private documents.
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drop an image here if it helps.
