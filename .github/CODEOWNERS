@@ -1,0 +1,9 @@
+# Default owner for all files
+* @mouabbi
+
+# Safety-critical server, launcher, security docs, and CI/CD workflows
+/server.js @mouabbi
+/find-browser.js @mouabbi
+/SECURITY.md @mouabbi
+/docs/SAFETY.md @mouabbi
+/.github/ @mouabbi
