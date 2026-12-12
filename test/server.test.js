@@ -1,7 +1,7 @@
 // Starts the real server and checks what it serves.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import http from "node:http";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -123,4 +123,36 @@ test("skips a port taken by another app instead of opening it", async () => {
     child.kill();
     other.close();
   }
+});
+
+test("supports --help, --version, and rejects invalid --port values", () => {
+  const help = execFileSync(process.execPath, ["server.js", "--help"], { cwd: ROOT, encoding: "utf8" });
+  assert.match(help, /Usage: node server\.js/);
+
+  const ver = execFileSync(process.execPath, ["server.js", "--version"], { cwd: ROOT, encoding: "utf8" });
+  assert.match(ver, /^pdftint \d+\.\d+\.\d+/);
+
+  for (const badPort of ["--port=abc", "--port=0", "--port=70000"]) {
+    assert.throws(
+      () => execFileSync(process.execPath, ["server.js", badPort], { cwd: ROOT, stdio: "pipe" }),
+      (err) => err.status === 1 && /Invalid port/.test(String(err.stderr)),
+      `expected ${badPort} to fail`
+    );
+  }
+});
+
+test("enforces GET/HEAD methods, handles HEAD /book, and sets security headers", async () => {
+  const { port } = new URL(base);
+  const postRes = await fetch(base + "book-info", { method: "POST" });
+  assert.equal(postRes.status, 405);
+  assert.equal(postRes.headers.get("allow"), "GET, HEAD");
+  assert.equal(postRes.headers.get("x-content-type-options"), "nosniff");
+
+  const headRes = await fetch(base + "book", { method: "HEAD" });
+  assert.equal(headRes.status, 200);
+  assert.equal(Number(headRes.headers.get("content-length")), fs.statSync(BOOK).size);
+  assert.equal((await headRes.arrayBuffer()).byteLength, 0);
+  assert.equal(headRes.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(headRes.headers.get("referrer-policy"), "no-referrer");
+  assert.ok(port);
 });

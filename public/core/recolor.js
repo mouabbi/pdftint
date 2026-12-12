@@ -21,6 +21,10 @@ export function recolorPixels(d, P) {
         else { cr = (r * mr) >> 8; cg = (g * mg) >> 8; cb = (b * mb) >> 8; }
         const k = colorKey(r, g, b, mx, mn, c);
         cr += dr[k]; cg += dg[k]; cb += db[k];
+        // Clamp shifted color before blending so anti-aliased edges do not overshoot.
+        cr = cr < 0 ? 0 : cr > 255 ? 255 : cr;
+        cg = cg < 0 ? 0 : cg > 255 ? 255 : cg;
+        cb = cb < 0 ? 0 : cb > 255 ? 255 : cb;
         const wgt = c >= 48 ? 256 : (c - 16) << 3; // fade in, so anti-aliased edges stay smooth
         R += ((cr - R) * wgt) >> 8; G += ((cg - G) * wgt) >> 8; B += ((cb - B) * wgt) >> 8;
       }

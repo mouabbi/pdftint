@@ -1,10 +1,17 @@
-# Runs the tests on every push and pull request.
+# Runs static checks, tests, and release builds on every push and pull request.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -16,6 +23,8 @@ jobs:
         include:
           - os: windows-latest
             node: 22
+          - os: macos-latest
+            node: 22
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -24,4 +33,20 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run check
       - run: npm test
+      - run: npm run build
+
+  # Opens the sample book in headless Chromium: the page must render and be recolored by the
+  # Night theme, with its text selectable and no errors in the console (e2e/smoke.js).
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e

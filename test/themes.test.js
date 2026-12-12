@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { luma, hex } from "../public/core/color.js";
+import { luma, hex, contrastRatio } from "../public/core/color.js";
 
 const themes = JSON.parse(fs.readFileSync(new URL("../public/themes.json", import.meta.url), "utf8"));
 
@@ -28,5 +28,7 @@ test("every theme's text is readable on its page", () => {
   for (const t of themes) {
     const diff = Math.abs(luma(hex(t.page)) - luma(hex(t.text)));
     assert.ok(diff >= 100, `"${t.id}": text and page are too close in brightness (${Math.round(diff)} < 100)`);
+    const ratio = contrastRatio(hex(t.page), hex(t.text));
+    assert.ok(ratio >= 4.5, `"${t.id}": WCAG contrast ratio must be at least 4.5:1 (got ${ratio.toFixed(2)})`);
   }
 });

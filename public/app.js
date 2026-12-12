@@ -3,17 +3,18 @@
 // This file starts the app and wires the parts together:
 //   core/    color math, palette, recolor loop, color detection (pure, tested in test/)
 //   viewer/  pdf.js setup, page rendering, sampling pages for colors
-//   ui/      colors panel, eye comfort, toolbar, focus mode, reading progress, opening files, keyboard
+//   ui/      colors panel, eye comfort, toolbar, contents, focus mode, reading progress, opening files, keyboard
 
-import { $, state } from "./state.js";
+import { $, state, openBook } from "./state.js";
 import { pdfjsLib, PDF_OPTS } from "./viewer/pdf.js";
 import { clearPages, showDocument } from "./viewer/pages.js";
 import { detectColors } from "./viewer/detect.js";
 import { applyTheme } from "./ui/theme.js";
-import { initPanel, showPanel, drawPanel } from "./ui/panel.js";
+import { initPanel, showPanel, drawPanel, syncDraft } from "./ui/panel.js";
 import { initComfort } from "./ui/comfort.js";
 import { initToolbar } from "./ui/toolbar.js";
 import { initFocus, setFocus } from "./ui/focus.js";
+import { initOutline, loadOutline, clearOutline } from "./ui/outline.js";
 import { initProgress } from "./ui/progress.js";
 import { initFiles } from "./ui/files.js";
 import { initKeys } from "./ui/keys.js";
@@ -46,8 +47,10 @@ async function loadDoc(src, name) {
   state.doc = null;
   currentTask?.destroy().catch(() => {});
   clearPages();
+  clearOutline();
+  openBook(""); // no book: forget the last book's custom colors and rotation
   state.detected = { paper: null, text: null, clusters: [] };
-  drawPanel();
+  syncDraft();
 
   const task = (currentTask = pdfjsLib.getDocument({ ...PDF_OPTS, ...src }));
   let opened = false;
@@ -64,7 +67,9 @@ async function loadDoc(src, name) {
   opened = true;
   document.body.classList.add("has-doc");
   state.doc = doc;
-  state.docKey = "pdftint.pos." + name + "|" + doc.numPages;
+  openBook(name + "|" + doc.numPages); // this book's reading position, custom colors and rotation
+  applyTheme(); // drop the last book's color groups from the palette until this book's are found
+  syncDraft();
   const title = name.replace(/\.pdf$/i, "");
   document.title = title + " · pdftint";
   $("#title").textContent = title;
@@ -73,6 +78,7 @@ async function loadDoc(src, name) {
   $("#pageNum").max = doc.numPages;
 
   await showDocument(doc);
+  loadOutline(doc);
 
   // Find the book's colors, then show the panel so the reader can pick a theme.
   state.detecting = true;
@@ -89,6 +95,7 @@ async function loadDoc(src, name) {
 }
 
 initPanel(themes);
+initOutline();
 initComfort();
 initToolbar();
 initFocus();

@@ -1,5 +1,6 @@
 // Writes test/fixtures/sample.pdf: a small 3-page PDF with black text, a red heading,
-// a blue link-like line and a light yellow highlight box. Used by the tests and for trying the app.
+// a blue link-like line, a light yellow highlight box and an outline (one entry per page).
+// Used by the tests and for trying the app.
 // Usage: node scripts/make-sample-pdf.js
 
 import fs from "node:fs";
@@ -22,13 +23,22 @@ function page(n) {
 const pages = [1, 2, 3];
 const objects = [];
 const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
-objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+const outline = 4 + pages.length * 2; // the outline's root, then one entry per page
+objects[1] = `<< /Type /Catalog /Pages 2 0 R /Outlines ${outline} 0 R >>`;
 objects[2] = `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`;
 objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
 pages.forEach((n, i) => {
   const content = page(n);
   objects[4 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`;
   objects[5 + i * 2] = `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`;
+});
+objects[outline] = `<< /Type /Outlines /First ${outline + 1} 0 R /Last ${outline + pages.length} 0 R /Count ${pages.length} >>`;
+pages.forEach((n, i) => {
+  const item = outline + 1 + i;
+  const links = (i > 0 ? ` /Prev ${item - 1} 0 R` : "") + (i < pages.length - 1 ? ` /Next ${item + 1} 0 R` : "");
+  // The last entry points at the blue line rather than the top of its page.
+  const top = i === pages.length - 1 ? 630 : 792;
+  objects[item] = `<< /Title (Page ${n}) /Parent ${outline} 0 R${links} /Dest [${4 + i * 2} 0 R /XYZ 0 ${top} null] >>`;
 });
 
 let out = "%PDF-1.4\n";

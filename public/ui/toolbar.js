@@ -1,7 +1,7 @@
-// Page and zoom buttons in the top bar.
+// Page, zoom and rotate buttons in the top bar.
 
 import { $ } from "../state.js";
-import { goTo, step, zoomBy, setZoom } from "../viewer/pages.js";
+import { goTo, step, zoomBy, setZoom, rotate } from "../viewer/pages.js";
 import { isFocus } from "./focus.js";
 
 export function initToolbar() {
@@ -16,4 +16,5 @@ export function initToolbar() {
   $("#zoomIn").onclick = () => zoomBy(1.15);
   $("#zoomOut").onclick = () => zoomBy(1 / 1.15);
   $("#zoomLabel").onclick = () => setZoom(null);
+  $("#rotateBtn").onclick = (e) => rotate(e.shiftKey ? -90 : 90);
 }

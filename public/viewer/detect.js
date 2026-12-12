@@ -12,7 +12,8 @@ export async function detectColors(doc, stillCurrent) {
     const page = await doc.getPage(num);
     const vp1 = page.getViewport({ scale: 1 });
     const vp = page.getViewport({ scale: 400 / vp1.width });
-    canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
     counter.add(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
