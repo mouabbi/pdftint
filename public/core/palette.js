@@ -1,7 +1,7 @@
 // Turns the reader's settings (theme colors + custom choices) into a palette:
 // lookup tables that the recolor loop uses on every pixel.
 
-import { hex, luma, rgbToHsl, hslToRgb } from "./color.js";
+import { hex, isHex, luma, rgbToHsl, hslToRgb } from "./color.js";
 
 export const HUE_NAMES = ["Red", "Orange", "Yellow", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Purple", "Magenta", "Pink"];
 
@@ -59,4 +59,56 @@ export function buildPalette(s, clusters = []) {
   // Nothing to change: the recolor loop can skip the page entirely.
   P.off = P.original && !s.mono && !Object.keys(s.accents).length;
   return P;
+}
+
+const isObject = (v) => v && typeof v === "object" && !Array.isArray(v);
+
+// Custom colors for the book's color groups: { [groupKey 0–23]: "#rrggbb" }. Anything else is dropped.
+export function sanitizeAccents(raw) {
+  const accents = {};
+  if (isObject(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (/^(?:[0-9]|1[0-9]|2[0-3])$/.test(k) && isHex(v)) accents[k] = v;
+    }
+  }
+  return accents;
+}
+
+// What pdftint remembers about one book (besides the reading position): its custom colors
+// and how far it is turned. Corrupted entries fall back to "nothing changed".
+export function sanitizeBook(raw) {
+  const src = isObject(raw) ? raw : {};
+  return {
+    accents: sanitizeAccents(src.accents),
+    rotation: [0, 90, 180, 270].includes(src.rotation) ? src.rotation : 0,
+  };
+}
+
+// Do two settings give different colors? Compares only what the colors panel edits on its draft.
+export function colorsDiffer(a, b) {
+  if (a.theme !== b.theme || a.bg !== b.bg || a.fg !== b.fg || !!a.mono !== !!b.mono) return true;
+  const ka = Object.keys(a.accents || {}), kb = Object.keys(b.accents || {});
+  return ka.length !== kb.length || ka.some((k) => a.accents[k] !== b.accents?.[k]);
+}
+
+// Validate stored/imported settings against defaults so corrupted localStorage cannot break the app.
+export function sanitizeSettings(raw, defaults) {
+  const src = isObject(raw) ? raw : {};
+  const accents = sanitizeAccents(src.accents);
+  const num = (v, min, max, fallback) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback;
+  const zoom =
+    src.zoom === null ? null : typeof src.zoom === "number" && Number.isFinite(src.zoom)
+      ? Math.min(8, Math.max(0.25, src.zoom))
+      : defaults.zoom;
+  return {
+    theme: typeof src.theme === "string" && src.theme.length > 0 ? src.theme : defaults.theme,
+    bg: isHex(src.bg) ? src.bg : defaults.bg,
+    fg: isHex(src.fg) ? src.fg : defaults.fg,
+    mono: typeof src.mono === "boolean" ? src.mono : defaults.mono,
+    accents,
+    zoom,
+    brightness: num(src.brightness, 50, 100, defaults.brightness),
+    warmth: num(src.warmth, 0, 100, defaults.warmth),
+  };
 }

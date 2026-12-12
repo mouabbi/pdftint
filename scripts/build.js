@@ -37,7 +37,7 @@ copyPdfjs(path.join(web, "pdfjs"));
 // Local app: same layout as the repository, so server.js finds pdf.js in node_modules/.
 const app = path.join(DIST, `pdftint-${version}`);
 copy(path.join(ROOT, "public"), path.join(app, "public"));
-for (const f of ["server.js", "package.json", "pdftint.cmd", "pdftint.vbs", "README.md", "LICENSE"]) {
+for (const f of ["server.js", "find-browser.js", "package.json", "pdftint.cmd", "pdftint.vbs", "README.md", "LICENSE"]) {
   fs.copyFileSync(path.join(ROOT, f), path.join(app, f));
 }
 const pdfjsOut = path.join(app, "node_modules", "pdfjs-dist");

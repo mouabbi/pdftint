@@ -1,7 +1,7 @@
 // Runs the release build and checks that both versions contain what they need.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,11 +13,11 @@ test("npm run build makes the web version and the local app", () => {
   execFileSync(process.execPath, ["scripts/build.js"], { cwd: ROOT, stdio: "pipe" });
   const has = (p) => assert.ok(fs.existsSync(path.join(ROOT, "dist", p)), `dist/${p} is missing`);
 
-  for (const f of ["index.html", "app.js", "themes.json", "core/recolor.js", "pdfjs/build/pdf.mjs", "pdfjs/build/pdf.worker.mjs", "pdfjs/cmaps", "pdfjs/standard_fonts", "pdfjs/LICENSE"]) {
+  for (const f of ["index.html", "app.js", "themes.json", "core/recolor.js", "viewer/recolor-worker.js", "ui/outline.js", "pdfjs/build/pdf.mjs", "pdfjs/build/pdf.worker.mjs", "pdfjs/cmaps", "pdfjs/standard_fonts", "pdfjs/LICENSE"]) {
     has("web/" + f);
   }
   const app = `pdftint-${version}/`;
-  for (const f of ["server.js", "package.json", "LICENSE", "pdftint.vbs", "public/app.js", "node_modules/pdfjs-dist/build/pdf.mjs"]) {
+  for (const f of ["server.js", "find-browser.js", "package.json", "LICENSE", "pdftint.vbs", "public/app.js", "node_modules/pdfjs-dist/build/pdf.mjs"]) {
     has(app + f);
   }
 });
@@ -28,6 +28,30 @@ test("app paths are relative, so the web version works from a subfolder", () => 
   const js = fs.readdirSync(path.join(ROOT, "public"), { recursive: true }).filter((f) => f.endsWith(".js"));
   for (const f of js) {
     const src = fs.readFileSync(path.join(ROOT, "public", f), "utf8");
-    assert.doesNotMatch(src, /(from |import\(|fetch\(|EventSource\()["']\//, `${f} must not load absolute /paths`);
+    assert.doesNotMatch(src, /(from |import\(|fetch\(|EventSource\(|new URL\()["']\//, `${f} must not load absolute /paths`);
+  }
+});
+
+test("built local app starts and serves the app and pdf.js", async () => {
+  const appDir = path.join(ROOT, "dist", `pdftint-${version}`);
+  if (!fs.existsSync(appDir)) execFileSync(process.execPath, ["scripts/build.js"], { cwd: ROOT, stdio: "pipe" });
+
+  const child = spawn(process.execPath, ["server.js", "--no-open", "--port=4410"], { cwd: appDir });
+  try {
+    const base = await new Promise((resolve, reject) => {
+      let out = "";
+      child.stdout.on("data", (b) => {
+        out += b;
+        const m = /running at (http:\/\/\S+)/.exec(out);
+        if (m) resolve(m[1]);
+      });
+      child.stderr.on("data", (b) => (out += b));
+      child.on("exit", (code) => reject(new Error(`built server exited (${code}): ${out}`)));
+      setTimeout(() => reject(new Error("built server did not start: " + out)), 10000);
+    });
+    assert.equal((await fetch(base)).status, 200);
+    assert.equal((await fetch(base + "pdfjs/build/pdf.mjs")).status, 200);
+  } finally {
+    child.kill();
   }
 });

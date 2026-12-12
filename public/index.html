@@ -14,6 +14,9 @@
       <span class="label">Open PDF</span>
     </button>
     <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <button id="outlineBtn" class="icon doc-only" title="Contents (T)" aria-label="Contents" aria-controls="outline" aria-expanded="false" hidden>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>
+    </button>
     <span id="title"></span>
 
     <div class="grp doc-only" role="group" aria-label="Pages">
@@ -35,6 +38,9 @@
       <button id="zoomIn" class="icon" title="Zoom in (Ctrl +)" aria-label="Zoom in">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg>
       </button>
+      <button id="rotateBtn" class="icon" title="Rotate pages (R, Shift+R to turn back)" aria-label="Rotate pages clockwise">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5"/></svg>
+      </button>
     </div>
 
     <div class="grp">
@@ -50,6 +56,16 @@
 
   <div id="body">
     <div id="progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+
+    <nav id="outline" aria-label="Contents" hidden>
+      <div class="panel-head">
+        <h2>Contents</h2>
+        <button id="closeOutline" class="icon" title="Close (Esc)" aria-label="Close contents">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+        </button>
+      </div>
+      <ul id="outlineList"></ul>
+    </nav>
 
     <main id="viewer" tabindex="-1">
       <div id="pages"></div>
@@ -67,6 +83,8 @@
             <div><dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom</dd></div>
             <div><dt><kbd>C</kbd></dt><dd>Colors</dd></div>
             <div><dt><kbd>F</kbd></dt><dd>Focus mode</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Rotate</dd></div>
+            <div><dt><kbd>T</kbd></dt><dd>Contents</dd></div>
             <div><dt><kbd>Esc</kbd></dt><dd>Close / exit</dd></div>
           </dl>
         </div>
@@ -116,6 +134,7 @@
           <span class="arrow" aria-hidden="true">→</span>
           <label class="swatch" title="Text color"><input type="color" id="fgPick" aria-label="Text color"></label>
         </div>
+        <p id="contrastWarn" class="warn" aria-live="polite"></p>
       </section>
 
       <section>
@@ -125,6 +144,7 @@
       </section>
 
       <div class="actions">
+        <p id="unsaved" class="unsaved" aria-live="polite"></p>
         <button id="resetColors" title="Forget your color changes">Reset</button>
         <button id="apply" class="primary">Apply theme</button>
       </div>

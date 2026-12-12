@@ -2,10 +2,11 @@
 // Picking a theme card applies it right away. Finer changes (page/text colors, the book's
 // colors, two-color mode) are made on a draft and take effect on "Apply theme".
 // The eye comfort sliders at the top are live too: see comfort.js.
+// Custom colors for the book's color groups are saved with that book only (state.js).
 
 import { $, state, saveSettings } from "../state.js";
-import { toHex } from "../core/color.js";
-import { buildPalette, HUE_NAMES } from "../core/palette.js";
+import { toHex, contrastWarning } from "../core/color.js";
+import { buildPalette, colorsDiffer, HUE_NAMES } from "../core/palette.js";
 import { applyTheme } from "./theme.js";
 import { isFocus } from "./focus.js";
 
@@ -33,6 +34,22 @@ export const togglePanel = () => (panel.hidden ? openPanel() : closePanel());
 export const isPanelOpen = () => !panel.hidden;
 // Open the panel, or refresh it if it is already open.
 export const showPanel = () => (panel.hidden ? openPanel() : drawPanel());
+
+// Another book was opened: its own custom colors replace the last book's in the draft.
+export function syncDraft() {
+  if (!draft) return;
+  draft.accents = structuredClone(state.settings.accents);
+  drawPanel();
+}
+
+// Live feedback while editing: low contrast between page and text, and edits not applied yet.
+function showStatus() {
+  if (!draft) return;
+  $("#contrastWarn").textContent = contrastWarning(draft.bg, draft.fg);
+  const dirty = colorsDiffer(draft, state.settings);
+  $("#apply").classList.toggle("dirty", dirty);
+  $("#unsaved").textContent = dirty ? "Unsaved color changes" : "";
+}
 
 function themeCard(name, bg, fg, on) {
   const b = document.createElement("button");
@@ -90,6 +107,7 @@ export function drawPanel() {
   $("#bgPick").value = draft.bg;
   $("#fgPick").value = draft.fg;
   $("#mono").checked = draft.mono;
+  showStatus();
 
   if (!state.doc) { box.innerHTML = `<p class="none">Open a PDF to see its colors.</p>`; return; }
   if (!detected.clusters.length) {
@@ -117,6 +135,7 @@ export function drawPanel() {
       draft.accents[cl.key] = e.target.value;
       row.querySelector(".swatch").classList.add("custom");
       row.querySelector(".undo").hidden = false;
+      showStatus();
     };
     row.querySelector(".undo").onclick = () => { delete draft.accents[cl.key]; drawPanel(); };
     return row;
@@ -127,12 +146,12 @@ export function drawPanel() {
 
 export function initPanel(themeList) {
   themes = themeList;
-  $("#bgPick").oninput = (e) => { draft.bg = e.target.value; draft.theme = "custom"; };
-  $("#fgPick").oninput = (e) => { draft.fg = e.target.value; draft.theme = "custom"; };
+  $("#bgPick").oninput = (e) => { if (!draft) return; draft.bg = e.target.value; draft.theme = "custom"; showStatus(); };
+  $("#fgPick").oninput = (e) => { if (!draft) return; draft.fg = e.target.value; draft.theme = "custom"; showStatus(); };
   $("#bgPick").onchange = $("#fgPick").onchange = () => drawPanel();
-  $("#mono").onchange = (e) => { draft.mono = e.target.checked; };
-  $("#resetColors").onclick = () => { draft.accents = {}; draft.mono = false; drawPanel(); };
-  $("#apply").onclick = commit;
+  $("#mono").onchange = (e) => { if (!draft) return; draft.mono = e.target.checked; showStatus(); };
+  $("#resetColors").onclick = () => { if (!draft) return; draft.accents = {}; draft.mono = false; drawPanel(); };
+  $("#apply").onclick = () => { if (draft) commit(); };
   $("#closePanel").onclick = closePanel;
   colorsBtn.onclick = togglePanel;
 }
