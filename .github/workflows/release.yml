@@ -1,7 +1,6 @@
 # Publishes a GitHub release when a version tag is pushed:
 #   git tag v0.1.0 && git push origin v0.1.0
-# The release gets two downloads: the local app (run with Node) and the web version (static files).
-# Its notes are the matching section of CHANGELOG.md.
+# Publishes the local app zip, the static web zip, and SHA256SUMS.txt after clean-sandbox verification.
 name: Release
 
 on:
@@ -15,8 +14,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
@@ -31,11 +30,32 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - run: npm run build
-      - name: Zip the downloads
+      - name: Zip downloads and generate SHA256SUMS.txt
         run: |
           cd dist
           zip -qr "pdftint-$VERSION.zip" "pdftint-$VERSION"
           (cd web && zip -qr "../pdftint-$VERSION-web.zip" .)
+          sha256sum "pdftint-$VERSION.zip" "pdftint-$VERSION-web.zip" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Clean sandbox smoke test from release zip
+        run: |
+          SMOKE="/tmp/release-smoke"
+          rm -rf "$SMOKE"
+          mkdir -p "$SMOKE"
+          unzip -q "dist/pdftint-$VERSION.zip" -d "$SMOKE"
+          cd "$SMOKE/pdftint-$VERSION"
+          node server.js --version | grep -qx "pdftint $VERSION"
+          node server.js --no-open --port=4495 > /tmp/release-smoke.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:4495/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:4495/ | grep -q "<title>pdftint</title>"
+          curl -fsS -I http://127.0.0.1:4495/pdfjs/build/pdf.mjs | grep -q "200 OK"
       - name: Release notes from CHANGELOG.md
         run: |
           # The section under "## [X.Y.Z]" (or "## X.Y.Z"), up to the next "## " heading.
@@ -48,7 +68,7 @@ jobs:
           ' CHANGELOG.md > notes.md
           test -s notes.md || echo "See CHANGELOG.md" > notes.md
       - name: Create the release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: pdftint ${{ env.VERSION }}
           body_path: notes.md
@@ -57,3 +77,4 @@ jobs:
           files: |
             dist/pdftint-${{ env.VERSION }}.zip
             dist/pdftint-${{ env.VERSION }}-web.zip
+            dist/SHA256SUMS.txt

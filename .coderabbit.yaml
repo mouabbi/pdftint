@@ -1,0 +1,31 @@
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: "public/**"
+      instructions: >-
+        Follow AGENTS.md: plain ES modules, no framework/bundler, relative paths only
+        (must work from a /pdftint/ subfolder), and keep public/core/ DOM-free.
+    - path: "server.js"
+      instructions: >-
+        Follow docs/SAFETY.md and SECURITY.md: zero runtime dependencies, loopback-only
+        (127.0.0.1), preserve fromUs() DNS-rebinding checks, inside() path containment,
+        and GET/HEAD-only enforcement.
+    - path: "find-browser.js"
+      instructions: >-
+        Keep cross-platform Chromium discovery safe with no shell interpolation.
+    - path: "public/themes.json"
+      instructions: >-
+        Verify unique [a-z0-9-]+ ids, valid #rrggbb hex colors, and WCAG AA >= 4.5:1 contrast.
+    - path: ".github/workflows/**"
+      instructions: >-
+        Ensure third-party actions stay pinned to full commit SHAs and never check out
+        untrusted fork code under pull_request_target.

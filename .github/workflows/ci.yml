@@ -1,4 +1,4 @@
-# Runs static checks, tests, and release builds on every push and pull request.
+# Runs static checks, tests, release builds, dependency audit, clean sandbox smoke test, and Playwright e2e.
 name: CI
 
 on:
@@ -27,8 +27,8 @@ jobs:
             node: 22
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -36,14 +36,69 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Build size summary
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 22
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          WEB_SIZE=$(du -sh dist/web | cut -f1)
+          APP_SIZE=$(du -sh "dist/pdftint-$VERSION" | cut -f1)
+          {
+            echo "### Build Artifacts"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "|---|---|"
+            echo "| \`dist/web\` | $WEB_SIZE |"
+            echo "| \`dist/pdftint-$VERSION\` | $APP_SIZE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+
+  sandbox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Smoke test standalone dist bundle in isolated directory
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          SANDBOX="/tmp/pdftint-sandbox"
+          rm -rf "$SANDBOX"
+          cp -r "dist/pdftint-$VERSION" "$SANDBOX"
+          cd "$SANDBOX"
+          node server.js --version | grep -qx "pdftint $VERSION"
+          node server.js --no-open --port=4490 > /tmp/pdftint-sandbox.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:4490/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:4490/ | grep -q "<title>pdftint</title>"
+          curl -fsS -I http://127.0.0.1:4490/pdfjs/build/pdf.mjs | grep -q "200 OK"
 
   # Opens the sample book in headless Chromium: the page must render and be recolored by the
   # Night theme, with its text selectable and no errors in the console (e2e/smoke.js).
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm

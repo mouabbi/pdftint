@@ -1,0 +1,134 @@
+# Safe PR triage bot using GitHub REST API only (never checks out untrusted fork code).
+name: PR Triage
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: pr-triage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const prNumber = context.payload.pull_request.number;
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: prNumber,
+              per_page: 100,
+            });
+            const names = files.map((f) => f.filename);
+
+            const want = new Set();
+            const has = (re) => names.some((n) => re.test(n));
+
+            if (has(/^public\/core\//)) want.add("area: core");
+            if (has(/^public\/viewer\//)) want.add("area: viewer");
+            if (has(/^public\/(ui|index\.html|style\.css)/)) want.add("area: ui");
+            if (has(/^(server\.js|find-browser\.js|pdftint\.(cmd|vbs))/)) want.add("area: server");
+            if (has(/^public\/themes\.json$/)) want.add("area: themes");
+            if (has(/^(docs\/|.*\.md$)/)) want.add("area: docs");
+            if (has(/^(\.github\/|scripts\/|e2e\/|test\/|package(-lock)?\.json)/)) want.add("area: ci");
+
+            const touchesSafety = has(/^(server\.js|find-browser\.js|SECURITY\.md|docs\/SAFETY\.md|\.github\/workflows\/)/);
+            if (touchesSafety) want.add("safety");
+
+            const changedLines = pr.additions + pr.deletions;
+            const risk = touchesSafety || changedLines > 400 || files.length > 15
+              ? "risk: high"
+              : changedLines > 80 || files.length > 5
+                ? "risk: medium"
+                : "risk: low";
+            want.add(risk);
+
+            if (pr.mergeable === false) want.add("has-conflicts");
+
+            const COLORS = {
+              "area: core": "5b4636",
+              "area: viewer": "1d4ed8",
+              "area: ui": "0e7490",
+              "area: server": "7c3aed",
+              "area: themes": "b45309",
+              "area: docs": "0f766e",
+              "area: ci": "475569",
+              "safety": "b91c1c",
+              "risk: low": "15803d",
+              "risk: medium": "ca8a04",
+              "risk: high": "dc2626",
+              "has-conflicts": "991b1b",
+            };
+
+            for (const name of want) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name,
+                  color: COLORS[name] || "5b4636",
+                });
+              } catch (e) {
+                if (e.status !== 422) throw e;
+              }
+            }
+
+            const managed = new Set(Object.keys(COLORS));
+            const existing = new Set((pr.labels || []).map((l) => l.name));
+            const next = [...existing].filter((l) => !managed.has(l) || want.has(l));
+            for (const l of want) {
+              if (!next.includes(l)) next.push(l);
+            }
+
+            await github.rest.issues.setLabels({
+              owner,
+              repo,
+              issue_number: prNumber,
+              labels: next,
+            });
+
+            const codeChanged = has(/^(server\.js|find-browser\.js|public\/|scripts\/|package\.json)/);
+            const changelogUpdated = names.includes("CHANGELOG.md");
+            const isFirstTimer = ["FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER"].includes(pr.author_association);
+            const marker = "<!-- pdftint-pr-triage -->";
+
+            const lines = [marker];
+            if (isFirstTimer) {
+              lines.push(`Welcome @${pr.user.login}, and thanks for opening your first pull request on **pdftint**!`);
+              lines.push("");
+            }
+            lines.push(`**PR Triage**: ${[...want].sort().map((l) => `\`${l}\``).join(" · ")}`);
+            if (codeChanged && !changelogUpdated) {
+              lines.push("- Note: `CHANGELOG.md` was not updated — please add a line under `## [Unreleased]` if this changes user-facing behavior.");
+            }
+            if (pr.mergeable === false) {
+              lines.push("- Merge conflicts detected with the base branch (`has-conflicts`).");
+            }
+            const body = lines.join("\n");
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const mine = comments.find((c) => c.body && c.body.includes(marker));
+            if (mine) {
+              if (mine.body !== body) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+              }
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+            }

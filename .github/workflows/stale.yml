@@ -1,0 +1,27 @@
+# Closes inactive issues and PRs while preserving bugs, safety issues, and contributor-friendly tasks.
+name: Stale
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
+        with:
+          days-before-issue-stale: 60
+          days-before-issue-close: 14
+          days-before-pr-stale: 45
+          days-before-pr-close: 14
+          exempt-issue-labels: "bug,safety,good first issue,help wanted,pinned"
+          exempt-pr-labels: "bug,safety,good first issue,help wanted,pinned"
+          stale-issue-message: "This issue has had no activity for 60 days. Please comment if it is still relevant, otherwise it will close in 14 days."
+          stale-pr-message: "This pull request has had no activity for 45 days. Please update it if you are still working on it, otherwise it will close in 14 days."
+          close-issue-reason: "not_planned"
