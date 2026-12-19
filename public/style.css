@@ -13,10 +13,23 @@
   --muted: color-mix(in srgb, var(--fg) 88%, transparent); /* 88%: small text stays above 4.5:1 contrast on light themes */
   --page-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 6px 22px rgb(0 0 0 / 0.10);
   --ease: 160ms ease;
+  /* Marker colors (ui/marks.js), mixed with the page color so they suit the theme. On light
+     pages they are multiplied over the page (dark text stays dark); on dark pages they are
+     screened (light text stays light). */
+  --mark-0: color-mix(in srgb, #ffd000 62%, var(--bg)); /* yellow */
+  --mark-1: color-mix(in srgb, #5fd36b 52%, var(--bg)); /* green */
+  --mark-2: color-mix(in srgb, #5aa2ff 52%, var(--bg)); /* blue */
+  --mark-3: color-mix(in srgb, #ff6fae 50%, var(--bg)); /* pink */
+  --mark-blend: multiply;
   color-scheme: light;
 }
 :root.dark {
   --page-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 26px rgb(0 0 0 / 0.35);
+  --mark-0: color-mix(in srgb, #ffc400 42%, var(--bg));
+  --mark-1: color-mix(in srgb, #3fbf55 40%, var(--bg));
+  --mark-2: color-mix(in srgb, #3f8cff 44%, var(--bg));
+  --mark-3: color-mix(in srgb, #ff4f9e 40%, var(--bg));
+  --mark-blend: screen;
   color-scheme: dark;
 }
 
@@ -227,6 +240,64 @@ body:not(.has-doc) #progress { display: none; }
 .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
 .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
 .textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+/* Markers (ui/marks.js): under the text layer, so the text stays selectable. One blend for
+   the whole layer: overlapping markers do not darken each other. */
+.marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: var(--mark-blend);
+}
+.mark { position: absolute; border-radius: 2px; background: var(--mark-0); }
+.mark.c1 { background: var(--mark-1); }
+.mark.c2 { background: var(--mark-2); }
+.mark.c3 { background: var(--mark-3); }
+.mark.noted { box-shadow: inset 0 -2px color-mix(in srgb, var(--fg) 55%, transparent); } /* has a note */
+.page.on-mark .textLayer :is(span, br) { cursor: pointer; }
+
+/* A bookmarked page: a ribbon hanging from its top right corner, in the margin. */
+.bookmark {
+  position: absolute;
+  top: 0; right: 22px;
+  z-index: 2;
+  width: 26px; height: 34px;
+  padding: 0;
+  align-items: flex-start;
+  border-radius: 0 0 4px 4px;
+}
+.bookmark:hover, .bookmark:active { background: transparent; }
+.bookmark span {
+  width: 16px; height: 26px;
+  background: var(--fg);
+  opacity: 0.72;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  transition: opacity var(--ease), transform var(--ease);
+}
+.bookmark:hover span { opacity: 0.95; transform: translateY(2px); }
+
+/* A scanned page (ui/scanned.js): one small note in the top left margin, clear of the ribbon. */
+.scan-hint {
+  position: absolute;
+  top: 10px; left: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: min(420px, calc(100% - 80px));
+  padding: 3px 3px 3px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--chrome);
+  color: var(--fg);
+  font-size: 12.5px;
+  line-height: 1.35;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.12);
+  animation: pop-in 160ms ease-out;
+}
+.scan-more { color: var(--muted); }
+.scan-hint button.icon { width: 26px; height: 26px; flex: none; border-radius: 50%; }
+.scan-hint .i { width: 14px; height: 14px; }
+
 /* Dimming and warming in one GPU blend: no page has to be rendered again. */
 :root.tinted .page::after {
   content: "";
@@ -238,28 +309,161 @@ body:not(.has-doc) #progress { display: none; }
 }
 
 /* ---------- Welcome screen ---------- */
+/* Without books: the big intro, centered. With books (ui/library.js sets .has-books): a
+   compact header, then "Continue reading" and the recent books as the star. */
 #empty {
   position: absolute; inset: 0;
   display: flex;
-  align-items: center; justify-content: center;
+  overflow-y: auto; /* a long list of books scrolls; drops still reach the window (ui/files.js) */
   padding: 24px;
-  pointer-events: none; /* drops land on the window behind it */
 }
 body.has-doc #empty { display: none; }
-.welcome { max-width: 460px; text-align: center; pointer-events: auto; }
-.logo { width: 56px; height: 56px; fill: var(--bg); stroke: var(--fg); stroke-width: 1.6; stroke-linecap: round; }
+.welcome { margin: auto; max-width: 460px; text-align: center; }
+.welcome { --muted: color-mix(in srgb, var(--fg) 92%, transparent); } /* the desk is darker than the toolbar */
+.welcome-head { display: flex; flex-direction: column; align-items: center; }
+.logo { width: 56px; height: 56px; flex: none; fill: var(--bg); stroke: var(--fg); stroke-width: 1.6; stroke-linecap: round; }
 .welcome h1 { margin: 10px 0 4px; font-size: 28px; font-weight: 650; letter-spacing: -0.01em; }
 .welcome .lead { margin: 0 0 22px; font-size: 16px; color: var(--muted); }
 button.big { height: 42px; padding: 0 24px; font-size: 15px; border-radius: 10px; }
 .welcome .hint { margin: 12px 0 28px; font-size: 13px; color: var(--muted); }
-.welcome { --muted: color-mix(in srgb, var(--fg) 92%, transparent); } /* the desk is darker than the toolbar */
 .welcome .error { margin: -16px 0 24px; font-size: 14px; font-weight: 600; }
 .welcome .error:empty { display: none; }
+
+.welcome.has-books { width: 100%; max-width: 940px; margin: 0 auto auto; padding-top: 4px; text-align: left; }
+.has-books .welcome-head { flex-direction: row; gap: 14px; }
+.has-books .logo { width: 40px; height: 40px; }
+.has-books h1 { margin: 0; font-size: 21px; }
+.has-books .lead { margin: 0; font-size: 13.5px; }
+.has-books #openWelcome { margin-left: auto; }
+.has-books .hint { margin: 6px 0 22px; font-size: 12.5px; text-align: right; }
+.has-books .error { margin: -8px 0 18px; }
+
+/* Recent books (ui/library.js): cards that look like pages lying on the desk. */
+#library[hidden], #recentHead[hidden], #recent[hidden] { display: none; }
+.library-head {
+  margin: 30px 0 12px;
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 20px 18px;
+  margin: 0 0 34px;
+  padding: 0;
+  list-style: none;
+}
+.book { position: relative; min-width: 0; display: flex; } /* cards in a row share one height */
+.book-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--page-shadow);
+  overflow: hidden;
+}
+.book-open:hover { background: var(--bg); transform: translateY(-2px); box-shadow: var(--page-shadow), 0 0 0 1px var(--line); }
+.book-open:active { background: var(--bg); transform: none; }
+.book-thumb {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  border-bottom: 1px solid var(--line);
+}
+.book-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.book-letter { font: 600 40px/1 Georgia, "Times New Roman", serif; color: var(--muted); opacity: 0.7; }
+.book-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px 12px; }
+.book-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.book-meta, .book-when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.book-bar {
+  display: block;
+  height: 3px;
+  margin: auto 0 2px; /* auto: bars and dates line up under titles of one or two lines */
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.book-bar > span { display: block; height: 100%; background: var(--fg); opacity: 0.55; transform-origin: left; }
+
+/* "Continue reading": the last book, wide. */
+.book.main .book-open { flex-direction: row; border-radius: 12px; }
+.book.main .book-thumb { width: 132px; flex: none; border-bottom: 0; border-right: 1px solid var(--line); }
+.book.main .book-info { flex: 1; justify-content: center; gap: 5px; padding: 18px 56px 18px 22px; }
+.book-kicker {
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.book.main .book-title { font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+.book.main .book-meta { font-size: 13px; }
+.book.main .book-bar { max-width: 360px; height: 4px; margin: 4px 0 2px; }
+.book-go {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* The remove button shows on hover or keyboard focus (always on touch screens). */
+.book-remove {
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  box-shadow: 0 0 0 1px var(--line);
+  opacity: 0;
+  transition: opacity var(--ease), background-color var(--ease);
+}
+.book-remove .i { width: 15px; height: 15px; }
+.book-remove:hover { background: color-mix(in srgb, var(--fg) 12%, var(--bg)); }
+.book:hover .book-remove, .book:focus-within .book-remove { opacity: 1; }
+@media (hover: none) { .book-remove { opacity: 1; } }
+
+.has-books .keys { padding-top: 20px; border-top: 1px solid var(--line); }
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .keys {
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(5, auto);
   justify-content: center;
-  gap: 12px 26px;
+  gap: 12px 22px;
   margin: 0;
   font-size: 12.5px;
   color: var(--muted);
@@ -299,6 +503,43 @@ kbd {
 #drop p { margin: 0; font-size: 18px; font-weight: 600; }
 body.dragging #drop { opacity: 1; visibility: visible; }
 
+/* ---------- Toast (ui/toast.js) ---------- */
+/* In the theme's colors turned around (text color as background): readable on every theme. */
+#toast {
+  position: fixed;
+  inset: auto 0 22px;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.toast-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 560px;
+  min-height: 42px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13.5px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity var(--ease), transform var(--ease), visibility var(--ease);
+}
+#toast.show .toast-box { opacity: 1; visibility: visible; transform: none; }
+.toast-text { overflow-wrap: anywhere; }
+.toast-action { height: 30px; font-weight: 650; border-color: color-mix(in srgb, var(--bg) 45%, transparent); }
+.toast-action:hover { background: color-mix(in srgb, var(--bg) 18%, transparent); }
+.toast-action:active { background: color-mix(in srgb, var(--bg) 26%, transparent); }
+.toast-action[hidden] { display: none; }
+.toast-box :focus-visible { outline-color: var(--bg); }
+
 /* ---------- Contents (ui/outline.js) ---------- */
 #outline {
   width: 280px;
@@ -312,7 +553,7 @@ body.dragging #drop { opacity: 1; visibility: visible; }
 #outline .panel-head { margin-bottom: 8px; }
 #outline ul { list-style: none; margin: 0; padding: 0; }
 #outline ul ul { padding-left: 14px; }
-#outline li button, #outline li span {
+#outline li > button, #outline li > span {
   display: block;
   width: 100%;
   height: auto;
@@ -323,7 +564,108 @@ body.dragging #drop { opacity: 1; visibility: visible; }
   font-size: 13px;
   line-height: 1.35;
 }
-#outline li span { color: var(--muted); }
+#outline li > span { color: var(--muted); }
+
+/* Drawer tabs: Contents | Notes. */
+.tabs { display: flex; gap: 2px; margin-left: -8px; }
+.tabs [role="tab"] { height: 30px; padding: 0 10px; font-weight: 600; color: var(--muted); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--fg); background: var(--press); }
+.tabs .count { font-weight: 500; font-size: 12px; font-variant-numeric: tabular-nums; opacity: 0.8; }
+.tabs .count:empty { display: none; }
+#outline [role="tabpanel"][hidden], #outline .quiet[hidden], .notes-tools[hidden] { display: none; }
+#outline .quiet { margin: 8px; font-size: 13px; color: var(--muted); }
+#outline .quiet kbd { font-size: 11px; }
+
+/* ---------- Notes (ui/notelist.js) ---------- */
+.notes-tools { margin: 2px 0 8px; }
+#notesSearch {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#notesSearch:focus-visible { outline-offset: 0; }
+#outline .note-page { margin-top: 6px; }
+#outline .note-page h3 {
+  margin: 8px 8px 2px;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+#outline .note-page ul { padding: 0; }
+#outline li .note-item { display: flex; align-items: flex-start; justify-content: flex-start; gap: 9px; }
+.note-icon { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; background: var(--mark-0); box-shadow: 0 0 0 1px var(--line); }
+.note-icon.c1 { background: var(--mark-1); }
+.note-icon.c2 { background: var(--mark-2); }
+.note-icon.c3 { background: var(--mark-3); }
+.note-icon.bm { width: 9px; height: 13px; margin-top: 2px; border-radius: 0; background: var(--fg); opacity: 0.72; box-shadow: none; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%); }
+.note-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.note-quote { font-family: Georgia, "Times New Roman", serif; }
+.note-kind { font-weight: 600; }
+.note-text { color: var(--muted); font-size: 12.5px; }
+.export { width: 100%; margin-top: 12px; border-color: var(--line); font-size: 13px; }
+.export:disabled { opacity: 0.5; cursor: default; }
+.export:disabled:hover { background: transparent; }
+
+/* ---------- Selection bar and note popover (ui/selection.js, ui/marks.js) ---------- */
+.floating {
+  position: fixed;
+  top: 0; left: 0;
+  z-index: 30;
+  background: var(--chrome);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.22);
+  animation: pop-in 120ms ease-out;
+}
+#selbar[hidden], #notePop[hidden] { display: none; }
+@keyframes pop-in { from { opacity: 0; } }
+#selbar { display: flex; align-items: center; gap: 2px; padding: 4px; }
+#selbar > button:not(.dot) { height: 30px; padding: 0 10px; font-size: 13px; font-weight: 600; }
+#selbar .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--line); }
+.dot { width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+.dot span { width: 18px; height: 18px; border-radius: 50%; background: var(--mark-0); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent); }
+.dot[data-color="1"] span { background: var(--mark-1); }
+.dot[data-color="2"] span { background: var(--mark-2); }
+.dot[data-color="3"] span { background: var(--mark-3); }
+/* Dark themes: the swatches sit on the dark chrome, not screened over a page like the markers,
+   and were too dim to tell apart (1.8 to 2.3:1 for green, blue and pink against the chrome).
+   Lifted, every swatch is at least 3.8:1 on every built-in dark theme. */
+:root.dark .dot span, :root.dark .note-icon:not(.bm) { filter: brightness(1.7); }
+.dot[aria-checked="true"] span { box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--fg); }
+
+#notePop { width: min(320px, calc(100vw - 16px)); padding: 10px 12px 8px; }
+.pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+#notePopTitle { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.pop-head .dots { display: flex; gap: 0; margin-right: -4px; }
+.pop-head .dots[hidden] { display: none; }
+#noteText {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  max-height: 40vh;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+}
+#noteText:focus-visible { outline-offset: 0; }
+.pop-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.pop-hint { font-size: 11.5px; color: var(--muted); }
+#noteDelete { height: 26px; }
 
 /* ---------- Colors panel ---------- */
 #panel {
@@ -464,7 +806,14 @@ body.dragging #drop { opacity: 1; visibility: visible; }
   /* The book's name gets its own short line under the buttons. */
   #title { order: 10; flex-basis: 100%; font-size: 12.5px; text-align: center; line-height: 1.3; }
   #title:empty { display: none; }
-  .keys { grid-template-columns: repeat(2, auto); }
+  .keys, .has-books .keys { grid-template-columns: repeat(2, auto); }
+  .has-books .welcome-head { flex-wrap: wrap; gap: 10px 12px; }
+  .has-books .lead { display: none; }
+  .has-books .hint { text-align: left; }
+  .books { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 16px 12px; }
+  .book.main .book-thumb { width: 96px; }
+  .book.main .book-info { padding: 14px 44px 14px 16px; }
+  .book.main .book-title { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

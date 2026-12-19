@@ -4,28 +4,26 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import http from "node:http";
 import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT, tempDir, removeDir, startServer, request, auth, fakePage } from "./helpers.js";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BOOK = fileURLToPath(new URL("fixtures/sample.pdf", import.meta.url));
-let server, base;
+// Each run gets its own data folder, so tests never touch the real session.json or library.json.
+const DATA = tempDir("pdftint-server-");
+let server, base, token;
 
 before(async () => {
-  server = spawn(process.execPath, ["server.js", BOOK, "--no-open", "--port=4390"], { cwd: ROOT });
-  base = await new Promise((resolve, reject) => {
-    let out = "";
-    server.stdout.on("data", (b) => {
-      out += b;
-      const m = /running at (http:\/\/\S+)/.exec(out);
-      if (m) resolve(m[1]);
-    });
-    server.stderr.on("data", (b) => (out += b));
-    server.on("exit", (code) => reject(new Error(`server exited (${code}): ${out}`)));
-    setTimeout(() => reject(new Error("server did not start: " + out)), 10000);
-  });
+  const s = startServer([BOOK, "--no-open", "--port=4390"], DATA);
+  server = s.child;
+  base = await s.started;
+  token = (await (await fetch(base + "book-info")).json()).token;
 });
 
-after(() => server?.kill());
+after(() => {
+  server?.kill();
+  removeDir(DATA);
+});
 
 test("serves the app", async () => {
   const r = await fetch(base);
@@ -45,8 +43,9 @@ test("serves pdf.js from node_modules", async () => {
 });
 
 test("tells the page which book was given on the command line", async () => {
-  const info = await (await fetch(base + "book-info")).json();
-  assert.deepEqual(info, { pdftint: true, name: "sample.pdf", app: false });
+  const { token: secret, ...info } = await (await fetch(base + "book-info")).json();
+  assert.deepEqual(info, { pdftint: true, name: "sample.pdf", app: false, v: 0, path: BOOK });
+  assert.match(secret, /^[\w-]{43}$/, "a 32-byte base64url token");
 });
 
 test("serves the book, including byte ranges", async () => {
@@ -106,7 +105,8 @@ test("skips a port taken by another app instead of opening it", async () => {
   // Another app on the port, answering 200 to everything (like `vite preview`).
   const other = http.createServer((req, res) => res.end("<html>other app</html>"));
   await new Promise((r) => other.listen(4395, "127.0.0.1", r));
-  const child = spawn(process.execPath, ["server.js", "--no-open", "--port=4395"], { cwd: ROOT });
+  const data = tempDir("pdftint-port-");
+  const child = spawn(process.execPath, ["server.js", "--no-open", "--port=4395"], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: data } });
   try {
     const out = await new Promise((resolve, reject) => {
       let text = "";
@@ -122,6 +122,7 @@ test("skips a port taken by another app instead of opening it", async () => {
   } finally {
     child.kill();
     other.close();
+    removeDir(data);
   }
 });
 
@@ -155,4 +156,215 @@ test("enforces GET/HEAD methods, handles HEAD /book, and sets security headers",
   assert.equal(headRes.headers.get("x-content-type-options"), "nosniff");
   assert.equal(headRes.headers.get("referrer-policy"), "no-referrer");
   assert.ok(port);
+});
+
+// ---- /api/* (docs/DESIGN-v0.3.md §5) ------------------------------------------------------------
+
+test("writes session.json with the port, token and pid", async () => {
+  const session = JSON.parse(fs.readFileSync(path.join(DATA, "session.json"), "utf8"));
+  assert.equal(session.port, Number(new URL(base).port));
+  assert.equal(session.token, token);
+  assert.equal(session.pid, server.pid);
+  assert.match(session.version, /^\d+\.\d+\.\d+/);
+  // Windows has no Unix permission bits to check.
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(DATA, "session.json")).mode & 0o777, 0o600);
+});
+
+test("api requires the right token", async () => {
+  const body = JSON.stringify({ tool: "get_current" });
+  const json = { "Content-Type": "application/json" };
+  const none = await request(base, "POST", "/api/call", { headers: json, body });
+  assert.equal(none.status, 401);
+  assert.equal(none.headers["www-authenticate"], "Bearer");
+  assert.equal((await request(base, "POST", "/api/call", { headers: auth("wrong"), body })).status, 401);
+  assert.equal((await request(base, "POST", "/api/call", { headers: auth(token + "x"), body })).status, 401);
+  // Only the SSE stream may carry the token in its URL.
+  assert.equal((await request(base, "POST", `/api/call?t=${token}`, { headers: json, body })).status, 401);
+  assert.equal((await request(base, "GET", "/api/bridge?t=wrong")).status, 401);
+  assert.equal((await request(base, "GET", "/api/bridge")).status, 401);
+});
+
+test("api refuses other origins and hosts even with the token", async () => {
+  const body = JSON.stringify({ tool: "get_current" });
+  assert.equal((await request(base, "POST", "/api/call", { headers: auth(token, { Origin: "http://evil.example" }), body })).status, 403);
+  assert.equal((await request(base, "POST", "/api/call", { headers: auth(token, { Host: "evil.example" }), body })).status, 403);
+  // Our own origin is fine (that is what the page sends).
+  const own = await request(base, "POST", "/api/call", { headers: auth(token, { Origin: base.slice(0, -1) }), body });
+  assert.equal(own.status, 503);
+});
+
+test("api accepts only each endpoint's method; the rest of the server stays read-only", async () => {
+  const get = await request(base, "GET", "/api/call", { headers: auth(token) });
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.allow, "POST");
+  const put = await request(base, "PUT", "/api/open", { headers: auth(token), body: "{}" });
+  assert.equal(put.status, 405);
+  assert.equal((await request(base, "POST", "/api/mirror", { headers: auth(token), body: "{}" })).status, 405);
+  assert.equal((await request(base, "POST", "/api/bridge", { headers: auth(token), body: "{}" })).status, 405);
+  assert.equal((await request(base, "POST", "/api/nothing", { headers: auth(token), body: "{}" })).status, 404);
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const r = await request(base, method, "/book", { headers: auth(token), body: "{}" });
+    assert.equal(r.status, 405, `${method} /book`);
+    assert.equal(r.headers.allow, "GET, HEAD");
+  }
+});
+
+test("api bodies must be JSON, small and well formed", async () => {
+  const plain = await request(base, "POST", "/api/open", { headers: auth(token, { "Content-Type": "text/plain" }), body: "{}" });
+  assert.equal(plain.status, 415);
+  const missing = await request(base, "POST", "/api/open", { headers: { Authorization: `Bearer ${token}` }, body: "{}" });
+  assert.equal(missing.status, 415);
+  const charset = await request(base, "POST", "/api/open", { headers: auth(token, { "Content-Type": "application/json; charset=utf-8" }), body: "{}" });
+  assert.equal(charset.status, 400, "charset parameter is fine; the empty object is not a valid open request");
+  const big = JSON.stringify({ path: "x".repeat(300 * 1024) });
+  assert.equal((await request(base, "POST", "/api/open", { headers: auth(token), body: big })).status, 413);
+  assert.equal((await request(base, "POST", "/api/open", { headers: auth(token), body: "{not json" })).status, 400);
+  assert.equal((await request(base, "POST", "/api/call", { headers: auth(token), body: JSON.stringify({ tool: "Bad Name!" }) })).status, 400);
+  assert.equal((await request(base, "POST", "/api/call", { headers: auth(token), body: JSON.stringify({ tool: "x", args: [] }) })).status, 400);
+  assert.equal((await fetch(base)).status, 200, "server still running");
+});
+
+test("mirror writes library.json atomically and validates its shape", async () => {
+  const lib = (n) => ({ books: [{ id: "abc", name: `Book ${n}.pdf`, pages: 10, page: n }], notes: [{ id: "n1", book: "abc", kind: "bookmark", page: n, note: "" }] });
+  const put = (body) => request(base, "PUT", "/api/mirror", { headers: auth(token), body: JSON.stringify(body) });
+  assert.equal((await put(lib(1))).status, 204);
+  let saved = JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8"));
+  assert.equal(saved.books[0].page, 1);
+  assert.equal(saved.version, 1);
+
+  // Many at once: every request is answered and the newest one is what stays on disk.
+  const results = await Promise.all([2, 3, 4, 5, 6].map((n) => put(lib(n))));
+  assert.deepEqual(results.map((r) => r.status), [204, 204, 204, 204, 204]);
+  saved = JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8"));
+  assert.equal(saved.books[0].page, 6);
+  assert.deepEqual(fs.readdirSync(DATA).filter((f) => f.endsWith(".tmp")), [], "no temp files left behind");
+
+  for (const bad of [{}, { books: {}, notes: [] }, { books: [{ name: "no id" }], notes: [] }, { books: [], notes: [{ id: "x" }] }, []]) {
+    assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+  }
+  const big = { books: [{ id: "a", pad: "x".repeat(5 * 1024 * 1024) }], notes: [] };
+  assert.equal((await put(big)).status, 413);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8")).books[0].page, 6, "bad requests leave the file alone");
+});
+
+test("call answers 503 when no window is open", async () => {
+  const r = await request(base, "POST", "/api/call", { headers: auth(token), body: JSON.stringify({ tool: "get_current", args: {} }) });
+  assert.equal(r.status, 503);
+  assert.equal(r.json.ok, false);
+  assert.match(r.json.error, /No pdftint window/);
+});
+
+test("call round trip: the newest page answers, errors pass through, a closed page fails fast", async () => {
+  const older = fakePage(base, token, () => ({ ok: true, result: "older" }));
+  await older.ready;
+  const page = fakePage(base, token, (c) => (c.tool === "boom" ? { ok: false, error: "It broke" } : c.tool === "hang" ? null : { ok: true, result: { tool: c.tool, args: c.args } }));
+  await page.ready;
+  try {
+    const call = (tool, args) => request(base, "POST", "/api/call", { headers: auth(token), body: JSON.stringify({ tool, args }) });
+    const ok = await call("go_to_page", { page: 3 });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.json, { ok: true, result: { tool: "go_to_page", args: { page: 3 } } });
+    assert.equal(page.events[0].event, "call");
+    assert.match(page.events[0].data.id, /^[0-9a-f-]{36}$/);
+    assert.equal(older.events.length, 0, "only the most recent page gets calls");
+
+    assert.deepEqual((await call("boom", {})).json, { ok: false, error: "It broke" });
+
+    // A reply to an unknown call is refused.
+    const stray = await request(base, "POST", "/api/bridge/reply", { headers: auth(token), body: JSON.stringify({ id: "nope", ok: true }) });
+    assert.equal(stray.status, 404);
+    const malformed = await request(base, "POST", "/api/bridge/reply", { headers: auth(token), body: JSON.stringify({ id: 1 }) });
+    assert.equal(malformed.status, 400);
+
+    // The page closes while a call waits: the caller hears at once, not after 30 s.
+    const waiting = call("hang", {});
+    await page.next("call");
+    while (page.events.filter((e) => e.event === "call").length < 3) await new Promise((r) => setTimeout(r, 20));
+    page.close();
+    const closed = await waiting;
+    assert.equal(closed.status, 503);
+    assert.match(closed.json.error, /closed/);
+
+    // Then the older page takes over.
+    assert.deepEqual((await call("get_current", {})).json, { ok: true, result: "older" });
+  } finally {
+    page.close();
+    older.close();
+  }
+});
+
+test("open validates the path, then makes the file the current book and tells the page", async () => {
+  const open = (p) => request(base, "POST", "/api/open", { headers: auth(token), body: JSON.stringify({ path: p }) });
+  const fake = path.join(DATA, "fake.pdf");
+  fs.writeFileSync(fake, "not a pdf at all");
+  const folder = path.join(DATA, "folder.pdf");
+  fs.mkdirSync(folder, { recursive: true });
+  const text = path.join(DATA, "notes.txt");
+  fs.copyFileSync(BOOK, text);
+
+  for (const [p, status, why] of [
+    ["test/fixtures/sample.pdf", 400, "relative path"],
+    [text, 400, "not a .pdf name"],
+    [fake, 400, "does not start with %PDF-"],
+    [folder, 400, "a folder"],
+    [path.join(DATA, "missing.pdf"), 404, "missing"],
+    ["", 400, "empty"],
+    [42, 400, "not a string"],
+  ]) {
+    const r = await open(p);
+    assert.equal(r.status, status, why);
+    assert.equal(r.json.ok, false, why);
+  }
+  if (process.platform === "win32") assert.equal((await open("\\\\server\\share\\book.pdf")).status, 400, "network path");
+
+  const copy = path.join(DATA, "Copy of sample.pdf");
+  fs.copyFileSync(BOOK, copy);
+  const page = fakePage(base, token);
+  await page.ready;
+  try {
+    const r = await open(copy);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: true, name: "Copy of sample.pdf", v: 1, path: copy });
+    assert.deepEqual((await page.next("open")).data, { name: "Copy of sample.pdf", v: 1, path: copy });
+
+    const info = await (await fetch(base + "book-info")).json();
+    assert.equal(info.name, "Copy of sample.pdf");
+    assert.equal(info.v, 1);
+    const fresh = await fetch(base + "book?v=1");
+    assert.equal(fresh.status, 200);
+    assert.equal((await fresh.arrayBuffer()).byteLength, fs.statSync(copy).size);
+    // Another window may still be reading the first book: its version keeps its own file.
+    const older = await fetch(base + "book?v=0", { headers: { Range: "bytes=0-7" } });
+    assert.equal(older.status, 206);
+    assert.equal(await older.text(), "%PDF-1.4");
+    for (const v of ["7", "1.0", "x"]) {
+      const gone = await fetch(base + "book?v=" + v);
+      assert.equal(gone.status, 410, "unknown version " + v);
+      await gone.arrayBuffer();
+    }
+  } finally {
+    page.close();
+  }
+});
+
+test("app mode still stops when its window closes, and removes its session.json", async () => {
+  const data = tempDir("pdftint-app-");
+  const s = startServer(["--app", "--no-open", "--port=4461"], data);
+  try {
+    const appBase = await s.started;
+    assert.ok(fs.existsSync(path.join(data, "session.json")));
+    const exited = new Promise((resolve) => s.child.on("exit", resolve));
+    // Like the page's EventSource("alive"): connect, then go away.
+    await new Promise((resolve) => {
+      const req = http.get(appBase + "alive", (res) => res.once("data", () => {
+        req.destroy();
+        resolve();
+      }));
+    });
+    assert.equal(await exited, 0);
+    assert.equal(fs.existsSync(path.join(data, "session.json")), false);
+  } finally {
+    s.child.kill();
+    removeDir(data);
+  }
 });

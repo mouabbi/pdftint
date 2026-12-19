@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,11 +14,11 @@ test("npm run build makes the web version and the local app", () => {
   execFileSync(process.execPath, ["scripts/build.js"], { cwd: ROOT, stdio: "pipe" });
   const has = (p) => assert.ok(fs.existsSync(path.join(ROOT, "dist", p)), `dist/${p} is missing`);
 
-  for (const f of ["index.html", "app.js", "themes.json", "core/recolor.js", "viewer/recolor-worker.js", "ui/outline.js", "pdfjs/build/pdf.mjs", "pdfjs/build/pdf.worker.mjs", "pdfjs/cmaps", "pdfjs/standard_fonts", "pdfjs/LICENSE"]) {
+  for (const f of ["index.html", "app.js", "themes.json", "core/recolor.js", "viewer/recolor-worker.js", "ui/outline.js", "bridge.js", "pdfjs/build/pdf.mjs", "pdfjs/build/pdf.worker.mjs", "pdfjs/cmaps", "pdfjs/standard_fonts", "pdfjs/LICENSE"]) {
     has("web/" + f);
   }
   const app = `pdftint-${version}/`;
-  for (const f of ["server.js", "find-browser.js", "package.json", "LICENSE", "pdftint.vbs", "public/app.js", "node_modules/pdfjs-dist/build/pdf.mjs"]) {
+  for (const f of ["server.js", "find-browser.js", "datadir.js", "mcp.js", "package.json", "LICENSE", "pdftint.vbs", "public/app.js", "node_modules/pdfjs-dist/build/pdf.mjs"]) {
     has(app + f);
   }
 });
@@ -36,7 +37,9 @@ test("built local app starts and serves the app and pdf.js", async () => {
   const appDir = path.join(ROOT, "dist", `pdftint-${version}`);
   if (!fs.existsSync(appDir)) execFileSync(process.execPath, ["scripts/build.js"], { cwd: ROOT, stdio: "pipe" });
 
-  const child = spawn(process.execPath, ["server.js", "--no-open", "--port=4410"], { cwd: appDir });
+  // A temp data folder, so the test never touches the real session.json.
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "pdftint-build-"));
+  const child = spawn(process.execPath, ["server.js", "--no-open", "--port=4410"], { cwd: appDir, env: { ...process.env, PDFTINT_DATA: data } });
   try {
     const base = await new Promise((resolve, reject) => {
       let out = "";
@@ -53,5 +56,16 @@ test("built local app starts and serves the app and pdf.js", async () => {
     assert.equal((await fetch(base + "pdfjs/build/pdf.mjs")).status, 200);
   } finally {
     child.kill();
+    fs.rmSync(data, { recursive: true, force: true });
   }
+});
+
+test("built local app includes a working MCP server", () => {
+  const appDir = path.join(ROOT, "dist", `pdftint-${version}`);
+  if (!fs.existsSync(appDir)) execFileSync(process.execPath, ["scripts/build.js"], { cwd: ROOT, stdio: "pipe" });
+  const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } } };
+  const out = execFileSync(process.execPath, ["mcp.js"], { cwd: appDir, input: JSON.stringify(init) + "\n", encoding: "utf8", env: { ...process.env, PDFTINT_DATA: os.tmpdir() } });
+  const reply = JSON.parse(out.trim());
+  assert.equal(reply.result.serverInfo.name, "pdftint");
+  assert.equal(reply.result.serverInfo.version, version);
 });

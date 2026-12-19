@@ -1,6 +1,7 @@
 // Browser smoke test: starts the local server with the sample book, opens it in headless
 // Chromium, switches to the Night theme and checks that the page is drawn and recolored, that
-// its text can be selected, and that nothing was logged as an error.
+// its text can be selected, that selected text can be marked (and the marker is listed in the
+// Notes tab and still there after a reload), and that nothing was logged as an error.
 //
 // Usage: npm run e2e
 //   Needs Playwright's Chromium once: npx playwright install chromium
@@ -9,6 +10,9 @@
 // Not part of `npm test` (it needs a browser): CI runs it as its own job.
 
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
@@ -16,8 +20,12 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BOOK = fileURLToPath(new URL("../test/fixtures/sample.pdf", import.meta.url));
 const TIMEOUT = 20000;
 
+// A throwaway data folder: the server's session.json and the library mirror go there, not
+// into the user's real pdftint folder.
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "pdftint-e2e-"));
+
 function startServer() {
-  const server = spawn(process.execPath, ["server.js", BOOK, "--no-open", "--port=4480"], { cwd: ROOT });
+  const server = spawn(process.execPath, ["server.js", BOOK, "--no-open", "--port=4480"], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: DATA } });
   const base = new Promise((resolve, reject) => {
     let out = "";
     server.stdout.on("data", (b) => {
@@ -82,6 +90,34 @@ try {
   if (!unsaved || !(await page.locator("#apply.dirty").count())) throw new Error("no unsaved-changes cue");
   step("contrast warning and unsaved-changes cue shown");
 
+  // Select words on page 1 and mark them from the selection bar. The Colors panel stays open:
+  // closing it would refit the pages under the mouse.
+  const line = page.locator(".page").first().locator(".textLayer span", { hasText: "black body text" }).first();
+  const box = await line.boundingBox();
+  await page.mouse.move(box.x + 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await page.locator("#selbar:not([hidden])").waitFor();
+  await page.locator('#selbar .dot[data-color="0"]').click();
+  const mark = page.locator(".page").first().locator(".marks .mark").first();
+  await mark.waitFor();
+  const mb = await mark.boundingBox();
+  if (Math.abs(mb.x - box.x) > 4 || Math.abs(mb.y + mb.height / 2 - (box.y + box.height / 2)) > 4) {
+    throw new Error("the marker is not on the selected words: " + JSON.stringify({ mb, box }));
+  }
+  step("selected text marked on page 1");
+
+  await page.keyboard.press("n");
+  const listed = page.locator("#notesList .note-item", { hasText: "Page 1: black" });
+  await listed.waitFor();
+  step("marker listed in the Notes tab");
+
+  await page.reload();
+  await page.waitForFunction(() => document.body.classList.contains("has-doc"));
+  await page.locator(".page").first().locator(".marks .mark").first().waitFor();
+  step("marker still there after a reload");
+
   await page.waitForTimeout(300); // let any late work (detection, text layers) report errors
   if (errors.length) throw new Error("errors in the page:\n" + errors.join("\n"));
   step("no console errors");
@@ -89,4 +125,6 @@ try {
 } finally {
   await browser.close();
   server.kill();
+  await new Promise((r) => setTimeout(r, 300)); // Windows may hold the files a moment longer
+  fs.rmSync(DATA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

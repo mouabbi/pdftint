@@ -4,7 +4,19 @@ import { goTo, step, zoomBy, setZoom, rotate } from "../viewer/pages.js";
 import { state } from "../state.js";
 import { togglePanel, closePanel, isPanelOpen } from "./panel.js";
 import { toggleFocus, setFocus, isFocus } from "./focus.js";
-import { toggleOutline, setOutline, isOutlineOpen } from "./outline.js";
+import { toggleOutline, toggleNotes, setOutline, isOutlineOpen } from "./outline.js";
+import { toggleBookmark, restoreNote } from "./notes.js";
+import { closeNote } from "./marks.js";
+import { hideSelectionBar } from "./selection.js";
+import { toast } from "./toast.js";
+
+// B: bookmark the current page, or remove its bookmark (with Undo).
+async function bookmark() {
+  const r = await toggleBookmark();
+  if (!r?.note) return;
+  if (r.added) toast(`Page ${r.note.page} bookmarked`);
+  else toast(`Bookmark on page ${r.note.page} removed`, { action: "Undo", onAction: () => restoreNote(r.note) });
+}
 
 export function initKeys({ pick }) {
   window.addEventListener("keydown", (e) => {
@@ -19,6 +31,8 @@ export function initKeys({ pick }) {
     if (mod && e.key === "0") { e.preventDefault(); setZoom(null); return; }
     // Esc never types anything, so it works from inside the panel's inputs too.
     if (e.key === "Escape") {
+      // The small popups first: they sit over everything else.
+      if (closeNote({ restoreFocus: true }) || hideSelectionBar()) return;
       if (isPanelOpen()) closePanel();
       else if (isOutlineOpen()) setOutline(false);
       else if (isFocus()) setFocus(false);
@@ -33,6 +47,8 @@ export function initKeys({ pick }) {
     else if (e.key.toLowerCase() === "f") toggleFocus();
     else if (e.key.toLowerCase() === "r") rotate(e.shiftKey ? -90 : 90);
     else if (e.key.toLowerCase() === "t") toggleOutline();
+    else if (e.key.toLowerCase() === "n") toggleNotes();
+    else if (e.key.toLowerCase() === "b") { if (state.doc) bookmark(); }
   });
 
   window.addEventListener("wheel", (e) => {
