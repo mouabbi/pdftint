@@ -156,7 +156,9 @@ writeScannedPdf(scanned);
 
 // The browser first: if it cannot start, no server is left running behind.
 const browser = await chromium.launch({
-  channel: process.env.PDFTINT_E2E_CHANNEL || undefined,
+  // Full Chromium (new headless), not the default headless shell: the shell does not run a
+  // closing page's pagehide save, which the last step checks.
+  channel: process.env.PDFTINT_E2E_CHANNEL || "chromium",
   // The web check below needs a host name that is not 127.0.0.1 (the app asks the desktop
   // server only there).
   args: ["--host-resolver-rules=MAP pdftint.test 127.0.0.1"],

@@ -91,7 +91,8 @@ const storeCounts = async (id) => {
 const hasDoc = () => document.body.classList.contains("has-doc");
 
 // The browser first: if it cannot start, no server is left running behind.
-const browser = await chromium.launch({ channel: process.env.PDFTINT_E2E_CHANNEL || undefined });
+// Full Chromium (new headless), like the browser the app runs in; not the headless shell.
+const browser = await chromium.launch({ channel: process.env.PDFTINT_E2E_CHANNEL || "chromium" });
 const { server, base } = startServer();
 const errors = [];
 try {

@@ -16,7 +16,11 @@ const near = (a, b, msg) => {
 
 // ---- geometry
 
-test("viewport: matches pdf.js's PageViewport at every rotation, with an offset view box", async () => {
+// pdf.js itself needs Promise.withResolvers (Node 22+). The app runs pdf.js in the browser
+// only, so on Node 20 this cross-check is skipped; the round-trip tests below still run.
+const pdfjsInNode = typeof Promise.withResolvers === "function";
+
+test("viewport: matches pdf.js's PageViewport at every rotation, with an offset view box", { skip: !pdfjsInNode && "pdf.js needs Node 22+" }, async () => {
   // pdf.js does not export PageViewport; a page's viewport carries the class.
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const data = new Uint8Array(fs.readFileSync(fileURLToPath(new URL("fixtures/sample.pdf", import.meta.url))));
