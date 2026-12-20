@@ -9,6 +9,9 @@
 </head>
 <body>
   <header id="bar">
+    <button id="libraryBtn" class="icon doc-only" title="Your books (L)" aria-label="Back to your books" aria-keyshortcuts="L">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h3.5v15H5zM10.5 4.5H14v15h-3.5zM16 5.3l3.3-.9 3 14.5-3.3.8z"/></svg>
+    </button>
     <button id="open" class="primary" title="Open a PDF (Ctrl+O)" aria-label="Open PDF">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A1.5 1.5 0 0 1 5.5 5H9l2 2h7.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/></svg>
       <span class="label">Open PDF</span>
@@ -110,6 +113,7 @@
           </section>
           <dl class="keys">
             <div><dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Open</dd></div>
+            <div><dt><kbd>L</kbd></dt><dd>Your books</dd></div>
             <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Pages</dd></div>
             <div><dt><kbd>Ctrl</kbd> <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom</dd></div>
             <div><dt><kbd>C</kbd></dt><dd>Colors</dd></div>
@@ -159,6 +163,8 @@
     <div id="toast" role="status" aria-live="polite">
       <div class="toast-box"><span class="toast-text"></span><button class="toast-action" type="button" hidden></button></div>
     </div>
+    <!-- Short confirmations for screen readers only (ui/toast.js announce): the page itself shows them. -->
+    <p id="announce" class="sr-only" role="status" aria-live="polite"></p>
 
     <aside id="panel" aria-label="Colors" hidden>
       <div class="panel-head">

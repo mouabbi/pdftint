@@ -8,20 +8,20 @@
 // Every handler checks its arguments again (core/assistant.js) and throws an Error whose
 // message the AI reads. Shapes: see the tool list at the top of mcp.js.
 
-import { $, state, saveSettings } from "../state.js";
+import { $, state, saveSettings, flushBook } from "../state.js";
 import * as db from "../store/db.js";
 import { openPdf, currentBook, listBooks, getBook } from "../book.js";
 import { currentPage, goTo } from "../viewer/pages.js";
 import { applyTheme } from "./theme.js";
 import { isPanelOpen, openPanel } from "./panel.js";
-import { addNote } from "./notes.js";
+import { addNote, listNotes } from "./notes.js";
 import { showNote } from "./marks.js";
 import { currentSelection } from "./selection.js";
 import { reopen, setPathOpener } from "./library.js";
 import { toast } from "./toast.js";
-import { registerTool, pushMirror, flushMirror, openPath, onOpen } from "../bridge.js";
+import { registerTool, sendMirror, mirrorIdle, openPath, onOpen } from "../bridge.js";
 import { bookTitle } from "../core/library.js";
-import { joinText, onlyKeys, intArg, strArg, pageTextArg, mirrorSnapshot, hashText } from "../core/assistant.js";
+import { joinText, onlyKeys, intArg, strArg, pageTextArg, mirrorBooks, mirrorNotes, hashText, MIRROR_MAX_BYTES } from "../core/assistant.js";
 
 const IMAGE_MAX_PX = 6e6; // a very tall page is drawn smaller rather than eating memory
 const IMAGE_PNG_PX = 5e5; // small images as PNG (sharp text), bigger ones as JPEG
@@ -56,6 +56,15 @@ async function openByPath(path) {
   const book = await (loads.get(info.v) ?? null);
   if (!book) throw new Error($("#openError").textContent || `pdftint could not open ${info.name}.`);
   return book;
+}
+
+// One open_book at a time: a second one waits until the first is on screen, so each reports
+// truthfully and the last one asked for is the book that stays.
+let openQueue = Promise.resolve();
+function openBookQueued(args) {
+  const run = openQueue.then(() => openBook(args));
+  openQueue = run.catch(() => {});
+  return run;
 }
 
 async function openBook(args) {
@@ -208,38 +217,118 @@ function setTheme(args) {
   return { theme: t.id };
 }
 
-// ---- the library mirror
+// ---- the library mirror (library.json, so MCP can list books and notes while the app is closed)
+//
+// Two halves, sent apart: the books at most every 15 s (a page turn changes only them), the notes
+// 300 ms after they change. What was read is kept, so when the window is hidden or closed the
+// latest copy is made at once, from memory, and sent with keepalive when it fits: the open book's
+// position and notes are taken live (they may not be in IndexedDB yet). Each half is sent only
+// when it differs from what the server has.
 
-let mirrorTimer = 0, mirrorSeq = 0, flushWanted = false;
-let lastMirror = "";
-let booksCache = null, notesCache = null; // re-read only after a change of their own
+const BOOKS_EVERY = 15000;
+const SOON = 300;
 
-// Several changes in a row (scrolling saves the position every time it stops) send one copy.
-function mirrorSoon() {
-  clearTimeout(mirrorTimer);
-  mirrorTimer = setTimeout(mirrorNow, 300);
+let books = null; // the library records, as last read
+let allNotes = null; // every book's notes as last read, without rects
+let whole = true; // the server needs both halves: first send, or it answered 409 (restarted)
+const sent = { books: "", notes: "" }; // hashes of the halves the server has
+const reads = { books: 0, notes: 0 }; // read generations: an older read never wins
+let booksTimer = 0, notesTimer = 0, booksAt = 0;
+
+const withoutRects = ({ rects, ...n }) => n;
+
+async function readBooks() {
+  const my = ++reads.books;
+  const list = await listBooks();
+  if (my === reads.books) books = list;
 }
 
-async function mirrorNow(flush = false) {
-  clearTimeout(mirrorTimer);
-  flushWanted ||= flush;
-  const my = ++mirrorSeq;
-  booksCache ??= listBooks();
-  // Markers' rects are not mirrored: don't keep them in memory either.
-  notesCache ??= db.all("notes").then((list) => list.map(({ rects, ...n }) => n));
-  const [books, notes] = await Promise.all([booksCache, notesCache]);
-  if (my !== mirrorSeq) return; // a newer change is being read: that one is sent
-  const snap = mirrorSnapshot(books, notes);
-  // The same as last time (e.g. a scroll within one page): nothing to write.
-  const hash = hashText(JSON.stringify(snap));
-  if (hash !== lastMirror) {
-    lastMirror = hash;
-    pushMirror(snap);
+async function readNotes() {
+  const my = ++reads.notes;
+  const list = (await db.all("notes")).map(withoutRects);
+  if (my === reads.notes) allNotes = list;
+}
+
+// The open book as it is now in this window (the stored record may be a moment behind).
+function booksHalf() {
+  if (!books) return null;
+  const open = currentBook();
+  return mirrorBooks(open ? books.map((b) => (b.id === open.id ? open : b)) : books);
+}
+
+function notesHalf() {
+  if (!allNotes) return null;
+  const open = state.bookId;
+  const others = open ? allNotes.filter((n) => n.book !== open) : allNotes;
+  // The halves may travel in one request (the first copy, after a restart): leave the books room.
+  const room = MIRROR_MAX_BYTES - new TextEncoder().encode(JSON.stringify(booksHalf() ?? [])).length;
+  return mirrorNotes(open ? others.concat(listNotes().map(withoutRects)) : others, room);
+}
+
+// Send the halves that changed. leaving: the window is being hidden or closed.
+// Resolves true once the server has what this window has (when nothing changed: once the
+// requests already on their way went through), false if it could not be sent.
+function flush(leaving = false, kinds = ["books", "notes"]) {
+  const parts = [];
+  const hashes = {};
+  const same = {}; // halves the server has or is being sent already
+  for (const kind of whole ? ["books", "notes"] : kinds) {
+    const half = kind === "books" ? booksHalf() : notesHalf();
+    if (!half) {
+      if (whole) return Promise.resolve(false); // not read yet: the first copy must be complete
+      continue;
+    }
+    const json = JSON.stringify(half); // once: the hash and the body share it
+    const hash = hashText(json);
+    if (!whole && hash === sent[kind]) {
+      same[kind] = hash;
+      continue;
+    }
+    parts.push(`"${kind}":${json}`);
+    hashes[kind] = hash;
   }
-  if (flushWanted) {
-    flushWanted = false;
-    flushMirror();
-  }
+  // Nothing new: wait for the requests on their way, then check they went through.
+  const arrived = () => Object.entries(same).every(([kind, hash]) => sent[kind] === hash);
+  if (!parts.length) return leaving ? Promise.resolve(true) : mirrorIdle().then(arrived);
+  const wasWhole = whole;
+  whole = false;
+  Object.assign(sent, hashes);
+  if (hashes.books) booksAt = Date.now();
+  return sendMirror(`{${parts.join(",")}}`, leaving).then(() => true, (e) => {
+    for (const kind of Object.keys(hashes)) if (sent[kind] === hashes[kind]) sent[kind] = "";
+    if (wasWhole || e?.status === 409) whole = true;
+    if (e?.status === 409 && !leaving) setTimeout(() => flush(), SOON);
+    return false;
+  });
+}
+
+function booksSoon() {
+  clearTimeout(booksTimer);
+  booksTimer = setTimeout(() => readBooks().then(() => flush(false, ["books"])), Math.max(SOON, booksAt + BOOKS_EVERY - Date.now()));
+}
+
+function notesSoon() {
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(() => readNotes().then(() => flush(false, ["notes"])), SOON);
+}
+
+// The window is going to the background or away: send what changed now, from memory.
+function leaving() {
+  clearTimeout(booksTimer);
+  clearTimeout(notesTimer);
+  flush(true);
+}
+
+// MCP's list_books and list_notes ask for this first, so they never read an older copy.
+async function syncLibrary(args) {
+  onlyKeys(args, []);
+  await flushBook();
+  clearTimeout(booksTimer);
+  clearTimeout(notesTimer);
+  await Promise.all([readBooks(), readNotes()]);
+  // A restarted server answers 409 to half a copy: the second try sends the whole library.
+  if (!(await flush()) && !(await flush())) throw new Error("pdftint could not save its library copy.");
+  return { synced: true };
 }
 
 // themeList: the built-in themes (themes.json).
@@ -255,20 +344,16 @@ export function initAssistant({ themes: themeList }) {
   registerTool("get_page_image", pageImage);
   registerTool("save_page_text", savePageText);
   registerTool("get_selection", getSelection);
-  registerTool("open_book", openBook);
+  registerTool("open_book", openBookQueued);
   registerTool("go_to_page", goToPage);
   registerTool("add_note", addNoteTool);
   registerTool("set_theme", setTheme);
+  registerTool("sync_library", syncLibrary);
 
-  window.addEventListener("pdftint:library", () => { booksCache = null; mirrorSoon(); });
-  window.addEventListener("pdftint:notes", () => { notesCache = null; mirrorSoon(); });
-  // Going to the background: send the latest copy now (the bridge's own flush may run before
-  // this one has read the library). Read afresh: the position and notes were just written,
-  // and IndexedDB runs this read after those writes.
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "hidden") return;
-    booksCache = notesCache = null;
-    mirrorNow(true);
-  });
-  mirrorNow();
+  window.addEventListener("pdftint:library", booksSoon);
+  window.addEventListener("pdftint:notes", notesSoon);
+  // app.js saves the position first (its listener was added before this one).
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leaving(); });
+  window.addEventListener("pagehide", leaving);
+  Promise.all([readBooks(), readNotes()]).then(() => flush());
 }

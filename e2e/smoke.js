@@ -1,7 +1,10 @@
 // Browser smoke test: starts the local server with the sample book, opens it in headless
 // Chromium, switches to the Night theme and checks that the page is drawn and recolored, that
 // its text can be selected, that selected text can be marked (and the marker is listed in the
-// Notes tab and still there after a reload), and that nothing was logged as an error.
+// Notes tab and still there after a reload), that bookmarks keep their notes, that a second tab
+// never overwrites newer reading, that the Library button (and L) leads back to the books, that
+// removing a book removes its thumbnail, file permission and saved page text (with Undo), and
+// that nothing was logged as an error.
 //
 // Usage: npm run e2e
 //   Needs Playwright's Chromium once: npx playwright install chromium
@@ -48,13 +51,53 @@ const cornerPixel = () => {
 };
 
 const step = (msg) => console.log("✓ " + msg);
+const check = (ok, msg, got) => { if (!ok) throw new Error(msg + (got === undefined ? "" : ": " + JSON.stringify(got))); };
+
+// A one-page PDF with a gray box and no text, for a second book in the library.
+function writePlainPdf(file) {
+  const draw = "0.6 g 72 300 468 300 re f";
+  const objects = [
+    null,
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+    `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`,
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = [];
+  for (let i = 1; i < objects.length; i++) {
+    offsets[i] = out.length;
+    out += `${i} 0 obj\n${objects[i]}\nendobj\n`;
+  }
+  const xref = out.length;
+  out += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
+  for (let i = 1; i < objects.length; i++) out += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  out += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  fs.writeFileSync(file, out, "latin1");
+}
+
+// In the page: how many records each store holds for one book id.
+const storeCounts = async (id) => {
+  const db = await import("./store/db.js");
+  const n = async (store, test) => (await db.all(store)).filter(test).length;
+  return {
+    books: await n("books", (r) => r.id === id),
+    thumbs: await n("thumbs", (r) => r.id === id),
+    handles: await n("handles", (r) => r.id === id),
+    pagetext: await n("pagetext", (r) => r.book === id),
+    notes: await n("notes", (r) => r.book === id),
+  };
+};
+const hasDoc = () => document.body.classList.contains("has-doc");
 
 // The browser first: if it cannot start, no server is left running behind.
 const browser = await chromium.launch({ channel: process.env.PDFTINT_E2E_CHANNEL || undefined });
 const { server, base } = startServer();
 const errors = [];
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  // One context, so a second tab shares the first one's storage (as tabs of one browser do).
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(TIMEOUT);
   page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
   page.on("pageerror", (e) => errors.push("page error: " + e.message));
@@ -117,6 +160,119 @@ try {
   await page.waitForFunction(() => document.body.classList.contains("has-doc"));
   await page.locator(".page").first().locator(".marks .mark").first().waitFor();
   step("marker still there after a reload");
+
+  // ---- a bookmark with a note: the AI adds to it while the reader types, then B is pressed
+  await page.evaluate(() => document.querySelector("#viewer").focus());
+  await page.keyboard.press("b");
+  const ribbon = page.locator(".page").first().locator(".bookmark");
+  await ribbon.click();
+  await page.locator("#notePop:not([hidden])").waitFor();
+  await page.keyboard.type("my words");
+  await page.evaluate(() => import("./ui/notes.js").then((m) => m.addNote({ page: 1, note: "AI summary" })));
+  await page.waitForFunction(() => document.querySelector("#noteText").value.includes("AI summary"));
+  await page.keyboard.type("!");
+  await page.keyboard.press("Escape");
+  const bmNote = await page.evaluate(() => import("./ui/notes.js").then((m) => m.listNotes().find((n) => n.kind === "bookmark")?.note));
+  check(/my words/.test(bmNote) && /AI summary/.test(bmNote) && bmNote.includes("!"), "the AI's addition survives the reader's next keystroke", bmNote);
+  await page.evaluate(() => document.querySelector("#viewer").focus());
+  await page.keyboard.press("b");
+  await page.locator("#notePop:not([hidden])").waitFor();
+  check((await ribbon.count()) === 1, "B on a bookmark with a note keeps it (its note opens)");
+  await page.keyboard.press("Escape");
+  step("bookmark notes: an AI addition is kept while typing, and B does not delete a noted bookmark");
+
+  // ---- a second tab on the same book: an untouched tab going away never overwrites it
+  const bookId = await page.evaluate(() => import("./book.js").then((m) => m.currentBook().id));
+  const tabB = await context.newPage();
+  tabB.on("pageerror", (e) => errors.push("tab B: " + e.message));
+  await tabB.goto(await base);
+  await tabB.waitForFunction(hasDoc);
+  await tabB.locator(".page canvas").first().waitFor();
+  await tabB.evaluate(() => import("./viewer/pages.js").then((m) => m.goTo(3)));
+  const storedPage = (p) => p.evaluate((id) => import("./store/books.js").then((m) => m.getBook(id)).then((b) => b.page), bookId);
+  for (let i = 0; i < 30 && (await storedPage(tabB)) !== 3; i++) await tabB.waitForTimeout(100);
+  check((await storedPage(tabB)) === 3, "tab B saved page 3");
+  await page.goto("about:blank"); // tab A, still on page 1 and untouched, goes away
+  check((await storedPage(tabB)) === 3, "the untouched tab must not overwrite the newer position", await storedPage(tabB));
+  await tabB.close();
+  step("a stale second tab leaves the newer reading position alone");
+
+  // ---- a second book, then the Library button and L
+  await page.goto(await base);
+  await page.waitForFunction(hasDoc);
+  const plain = path.join(DATA, "Plain page.pdf");
+  writePlainPdf(plain);
+  await page.locator("#file").setInputFiles(plain);
+  await page.waitForFunction(() => document.querySelector("#title").textContent === "Plain page");
+  await page.locator(".page canvas").first().waitFor();
+  check(await page.locator("#libraryBtn").isVisible(), "the Library button shows while a book is open");
+  await page.locator("#libraryBtn").click();
+  await page.waitForFunction(() => !document.body.classList.contains("has-doc"));
+  await page.waitForFunction(() => document.activeElement?.matches("#continue .book-open"));
+  check(await page.locator("#libraryBtn").isHidden(), "no Library button on the library");
+  check((await page.locator(".book").count()) === 2, "both books in the library");
+  step("Library button: back to the books, keyboard on the Continue card");
+
+  await page.reload();
+  await page.locator("#continue .book-open").waitFor();
+  await page.waitForTimeout(800);
+  check(!(await page.evaluate(hasDoc)), "a reload after Library stays on the library");
+  await page.locator(".book", { hasText: "sample" }).locator(".book-open").click();
+  await page.waitForFunction(hasDoc);
+  await page.locator(".page canvas").first().waitFor();
+  await page.evaluate(() => document.querySelector("#viewer").focus());
+  await page.keyboard.press("l");
+  await page.waitForFunction(() => !document.body.classList.contains("has-doc"));
+  step("a reload stays on the library; a card reopens its book; L goes back");
+
+  // ---- removing a book removes its thumbnail, file permission and saved page text, not its notes
+  await page.evaluate(async (id) => {
+    const db = await import("./store/db.js");
+    await db.put("pagetext", { book: id, page: 2, text: "text read from a scan", source: "ocr" });
+    await db.put("handles", { id, handle: "stand-in" });
+    await db.put("thumbs", { id, blob: new Blob(["x"]), dark: true });
+  }, bookId);
+  check((await page.evaluate(storeCounts, bookId)).pagetext === 1, "seeded");
+  const card = page.locator(`.book[data-id="${bookId}"] .book-open`);
+  await card.focus();
+  // A held key repeats: only one book goes.
+  await page.keyboard.down("Delete");
+  await page.keyboard.down("Delete");
+  await page.keyboard.down("Delete");
+  await page.keyboard.up("Delete");
+  await page.waitForFunction((id) => !document.querySelector(`.book[data-id="${id}"]`), bookId);
+  await page.waitForTimeout(200);
+  check((await page.locator(".book").count()) === 1, "a held Delete removes one book", await page.locator(".book").count());
+  const gone = await page.evaluate(storeCounts, bookId);
+  check(gone.books === 0 && gone.thumbs === 0 && gone.handles === 0 && gone.pagetext === 0 && gone.notes >= 2, "removed with its thumbnail, handle and page text; notes kept", gone);
+  await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
+  await page.locator(`.book[data-id="${bookId}"]`).waitFor();
+  const back = await page.evaluate(storeCounts, bookId);
+  check(back.books === 1 && back.thumbs === 1 && back.handles === 1 && back.pagetext === 1, "Undo brings all of it back", back);
+  step("removing a book removes its thumbnail, file permission and saved text (notes stay); Undo restores them");
+
+  // ---- storage trouble: a hung IndexedDB never blocks reading; another tab upgrading it is said
+  const hung = await context.newPage();
+  hung.on("pageerror", (e) => errors.push("hung tab: " + e.message));
+  await hung.addInitScript(() => { indexedDB.open = () => ({}); }); // a request that never settles
+  await hung.goto(await base);
+  await hung.waitForFunction(hasDoc, null, { timeout: 15000 });
+  await hung.close();
+  step("a browser storage that never opens still lets the book open");
+
+  await page.waitForTimeout(6500); // the Undo message from above is gone
+  const upgrader = await context.newPage();
+  await upgrader.goto(await base);
+  await upgrader.evaluate(() => new Promise((resolve) => {
+    const req = indexedDB.open("pdftint", 2);
+    req.onsuccess = () => { req.result.close(); resolve(); };
+    req.onerror = () => resolve();
+  }));
+  await upgrader.close();
+  await page.locator("#toast.show", { hasText: "Reload this tab" }).waitFor();
+  const saved = await page.evaluate(() => import("./store/db.js").then((db) => db.put("books", { id: "after-upgrade" })));
+  check(saved === false, "after another tab upgraded the storage, a write reports failure instead of pretending", saved);
+  step("another tab upgrading the storage: this tab asks to be reloaded, and does not pretend to save");
 
   await page.waitForTimeout(300); // let any late work (detection, text layers) report errors
   if (errors.length) throw new Error("errors in the page:\n" + errors.join("\n"));

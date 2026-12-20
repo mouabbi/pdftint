@@ -37,12 +37,13 @@ export async function openBookRecord(info, defaultZoom) {
   return rec;
 }
 
-// Store a book's record as it is now (a copy of the open book's state).
-export async function saveRecord(rec) {
-  const clean = sanitizeRecord(rec);
-  if (!clean) return false;
-  const ok = await db.put("books", clean);
-  changed();
+// Write the fields of a book's record that changed in this window (patch), on top of the
+// stored record, in one transaction: what another tab or window saved meanwhile is kept, and
+// a book removed from the list (or forgotten) meanwhile is not brought back. Resolves true if
+// it was written.
+export async function updateRecord(id, patch) {
+  const ok = await db.update("books", id, (old) => (old ? sanitizeRecord({ ...old, ...patch, id }) ?? undefined : undefined));
+  if (ok) changed();
   return ok;
 }
 
@@ -57,7 +58,7 @@ export const getBook = async (id) => sanitizeRecord(await db.get("books", id));
 export const notedBooks = async () => new Set(await db.indexKeys("notes", "book"));
 
 // Over MAX_BOOKS: forget the least recently opened books without notes, with their
-// thumbnails, handles and saved OCR text (nothing else would ever delete it).
+// thumbnails, handles and saved OCR text.
 export async function evict() {
   const books = await db.all("books");
   if (books.length <= MAX_BOOKS) return;
@@ -70,29 +71,41 @@ export async function evict() {
   changed();
 }
 
-// Take a book off the recent list (never off the disk). Its notes stay: they are only
-// deleted by the reader, and come back if the book is opened again.
-// Returns what restoreBook() needs to undo it.
+// Take a book off the recent list (never off the disk), with its thumbnail, file handle and
+// saved OCR text. Its notes stay: they are only deleted by the reader, and come back if the
+// book is opened again.
+// Returns what restoreBook() needs to undo it, or null if the book was not on the list.
 export async function removeBook(id) {
-  const [book, thumb, handle] = await Promise.all([db.get("books", id), db.get("thumbs", id), db.get("handles", id)]);
-  await Promise.all(["books", "thumbs", "handles"].map((s) => db.del(s, id)));
+  const [book, thumb, handle, pagetext] = await Promise.all([
+    db.get("books", id), db.get("thumbs", id), db.get("handles", id), db.byPrefix("pagetext", id),
+  ]);
+  if (!book) return null;
+  await Promise.all([...["books", "thumbs", "handles"].map((s) => db.del(s, id)), db.delPrefix("pagetext", id)]);
   changed();
-  return { book, thumb, handle };
+  return { book, thumb, handle, pagetext };
 }
 
-export async function restoreBook({ book, thumb, handle }) {
+export async function restoreBook({ book, thumb, handle, pagetext = [] } = {}) {
   if (!book) return;
-  await Promise.all([db.put("books", book), thumb && db.put("thumbs", thumb), handle && db.put("handles", handle)]);
+  await Promise.all([
+    db.put("books", book), thumb && db.put("thumbs", thumb), handle && db.put("handles", handle),
+    ...pagetext.map((t) => db.put("pagetext", t)),
+  ]);
   changed();
 }
 
 // ---- thumbnails and file handles
 
-export const getThumb = async (id) => (await db.get("thumbs", id))?.blob || null;
-export async function saveThumb(id, blob) {
+// { blob, dark }: dark tells whether it was made on a dark theme (the welcome screen turns it
+// around to match the theme in use), or null.
+export async function getThumb(id) {
+  const t = await db.get("thumbs", id);
+  return t?.blob ? { blob: t.blob, dark: typeof t.dark === "boolean" ? t.dark : undefined } : null;
+}
+export async function saveThumb(id, blob, { dark } = {}) {
   // Only for a book still on the list: a thumbnail made while it was removed is dropped.
   if (!(await db.get("books", id))) return;
-  await db.put("thumbs", { id, blob });
+  await db.put("thumbs", { id, blob, dark: !!dark });
   changed();
 }
 

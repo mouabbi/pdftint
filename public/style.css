@@ -109,6 +109,8 @@ button.link[hidden] { display: none; }
 }
 .grp { display: flex; align-items: center; gap: 2px; }
 body:not(.has-doc) .doc-only { display: none; }
+/* The welcome screen has its own Open PDF button: one primary action there, not two. */
+body:not(.has-doc) #open { display: none; }
 
 #pageNum {
   width: 50px;
@@ -385,6 +387,10 @@ button.big { height: 42px; padding: 0 24px; font-size: 15px; border-radius: 10px
   border-bottom: 1px solid var(--line);
 }
 .book-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+/* A thumbnail made on a dark theme shown on a light one (or the other way round) is turned
+   around and blended into the card, so the library looks like one theme. */
+html:not(.dark) .book-thumb img[data-dark="1"] { filter: invert(1) hue-rotate(180deg); mix-blend-mode: multiply; }
+html.dark .book-thumb img[data-dark="0"] { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
 .book-letter { font: 600 40px/1 Georgia, "Times New Roman", serif; color: var(--muted); opacity: 0.7; }
 .book-info { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px 12px; }
 .book-title {
@@ -505,20 +511,23 @@ body.dragging #drop { opacity: 1; visibility: visible; }
 
 /* ---------- Toast (ui/toast.js) ---------- */
 /* In the theme's colors turned around (text color as background): readable on every theme. */
+/* Bottom left, in the margin beside the page where there is room, rather than over the lines
+   being read. */
 #toast {
   position: fixed;
-  inset: auto 0 22px;
+  inset: auto auto 22px 0;
   z-index: 40;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 0 16px;
+  max-width: 100%;
   pointer-events: none;
 }
 .toast-box {
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 560px;
+  max-width: min(420px, 100%);
   min-height: 42px;
   padding: 6px 6px 6px 16px;
   border-radius: 10px;

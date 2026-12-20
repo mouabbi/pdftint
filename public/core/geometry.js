@@ -54,8 +54,8 @@ const finite = (r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFin
 
 // A selection's rects (one per text span, often overlapping or with gaps between words)
 // merged into one rect per line. vertical: the text runs top to bottom on screen (a page
-// turned 90 degrees). Rects much taller than a line (a whole block selected as one box)
-// are dropped, as are empty ones.
+// turned 90 degrees). A box that spans several lines of the selection (a whole block selected
+// as one rect) is dropped, as are empty ones; a line in a bigger font (a heading) is kept.
 export function mergeLineRects(rects, { vertical = false } = {}) {
   // Work as if the text were horizontal: swap x and y for vertical text, and back at the end.
   const flip = (r) => (vertical ? [r[1], r[0], r[3], r[2]] : r);
@@ -64,7 +64,10 @@ export function mergeLineRects(rects, { vertical = false } = {}) {
   if (!list.length) return [];
   const heights = list.map((r) => r[3] - r[1]).sort((a, b) => a - b);
   const median = heights[heights.length >> 1];
-  list = list.filter((r) => r[3] - r[1] <= median * 3);
+  const tall = (r) => r[3] - r[1] > median * 3;
+  const mid = (r) => (r[1] + r[3]) / 2;
+  // Tall and holding the middle of two or more other lines: a block, not a line.
+  list = list.filter((r) => !tall(r) || list.filter((o) => o !== r && !tall(o) && mid(o) > r[1] && mid(o) < r[3]).length < 2);
 
   // Rows first: rects overlapping vertically by at least half the smaller height.
   list.sort((p, q) => p[1] + p[3] - q[1] - q[3]);
@@ -98,26 +101,64 @@ const fold = (ch) => ch.normalize("NFKC").toLowerCase()
   .replace(/[\u2018\u2019\u201a\u2032]/g, "'").replace(/[\u201c\u201d\u201e\u2033]/g, '"')
   .replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00ad\s]/g, "");
 
+const wordChar = (c) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
+
 // Where a quote is on a page: { rects: one per line in PDF space, text: the page's own words
-// for it }, or null if it is not there.
+// for it }, or null if it is not there. A match that starts and ends on word boundaries, with
+// a word break wherever the quote has a space, wins over an earlier one inside other words
+// ("the rapist" is not found in "therapist" when both are on the page).
 // items: pdf.js text content items { str, transform: [a, b, c, d, e, f], width, height, hasEOL }.
 // Positions inside an item are estimated: by measure(item, text) -> width in any unit, when
 // given (the browser measures with the item's font family), else by character count.
 export function findQuote(items, quote, { measure } = {}) {
-  const want = [...String(quote ?? "")].map(fold).join("");
+  // The quote folded, and where it had spaces (as positions in the folded text).
+  let want = "";
+  const spaces = [];
+  let gap = false;
+  for (const ch of String(quote ?? "")) {
+    const f = fold(ch);
+    if (!f) {
+      if (/\s/.test(ch)) gap = true;
+      continue;
+    }
+    if (gap && want) spaces.push(want.length);
+    want += f;
+    gap = false;
+  }
   if (!want || !Array.isArray(items)) return null;
-  // The page's folded text, and for each folded character the item and character it came from.
+  // The page's folded text, and for each folded character the item and character it came from,
+  // and whether a word may start there (after a space, a line end, or at a new item).
   let text = "";
   const from = [];
+  const starts = [];
   items.forEach((it, i) => {
     if (typeof it?.str !== "string") return;
+    gap = true;
     [...it.str].forEach((ch, j) => {
       const f = fold(ch);
+      if (!f) {
+        if (/\s/.test(ch)) gap = true;
+        return;
+      }
+      for (let k = 0; k < f.length; k++) {
+        from.push([i, j]);
+        starts.push(gap && k === 0);
+      }
       text += f;
-      for (let k = 0; k < f.length; k++) from.push([i, j]);
+      gap = false;
     });
+    if (it.hasEOL) gap = true;
   });
-  const at = text.indexOf(want);
+  const boundary = (k) => k <= 0 || k >= text.length || starts[k] || !wordChar(text[k - 1]) || !wordChar(text[k]);
+  let at = -1, loose = -1;
+  for (let i = text.indexOf(want); i >= 0; i = text.indexOf(want, i + 1)) {
+    if (loose < 0) loose = i;
+    if (boundary(i) && boundary(i + want.length) && spaces.every((k) => boundary(i + k))) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) at = loose;
   if (at < 0) return null;
   const [i0, j0] = from[at], [i1, j1] = from[at + want.length - 1];
 
@@ -134,6 +175,9 @@ export function findQuote(items, quote, { measure } = {}) {
       const full = measure(it, it.str);
       if (full > 0) { fs = measure(it, chars.slice(0, s).join("")) / full; fe = measure(it, chars.slice(0, e).join("")) / full; }
     }
+    // Right-to-left text: pdf.js gives its characters in reading order, but the item's origin
+    // is its left end, where the last character is drawn.
+    if (it.dir === "rtl") [fs, fe] = [1 - fe, 1 - fs];
     rects.push(itemRect(it, fs, fe));
     if (Math.abs(it.transform[1]) > Math.abs(it.transform[0])) vertical++;
     else vertical--;

@@ -36,10 +36,21 @@ function liveSelection() {
   return { page: +layer.parentElement.dataset.i + 1, text, range, layer };
 }
 
-// The selected text and its page (for the AI assistant's get_selection), or null.
+// The selected text and its page (for the AI assistant's get_selection), or null. Unlike the
+// selection bar (markers belong to one page), this takes a selection across pages too:
+// { page: where it starts, endPage: where it ends, text }.
 export function currentSelection() {
   const s = liveSelection();
-  return s ? { page: s.page, text: s.text } : null;
+  if (s) return { page: s.page, text: s.text };
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const range = sel.getRangeAt(0);
+  const start = layerOf(range.startContainer), end = layerOf(range.endContainer);
+  if (!start || !end) return null;
+  const text = cleanQuote(sel.toString());
+  if (!text) return null;
+  const page = +start.parentElement.dataset.i + 1, endPage = +end.parentElement.dataset.i + 1;
+  return page === endPage ? { page, text } : { page, endPage, text };
 }
 
 // The selection's rects on screen, one per text node: the whole range would also give boxes

@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  looksScanned,
   joinText, onlyKeys, intArg, strArg, pageTextArg, mirrorSnapshot, hashText, MAX_PAGE_TEXT,
 } from "../public/core/assistant.js";
 
@@ -86,4 +87,15 @@ test("hashText: same text, same hash; any change, another one", () => {
   assert.equal(hashText("abc"), hashText("abc"));
   assert.notEqual(hashText("abc"), hashText("abd"));
   assert.notEqual(hashText(""), hashText("a"));
+});
+
+test("looksScanned: an empty page next to another empty page, or a one-page PDF", () => {
+  const seen = new Map([[1, true], [2, false], [3, true], [4, true], [6, true]]);
+  assert.equal(looksScanned(seen, 1, 10), false, "a cover without text");
+  assert.equal(looksScanned(seen, 2, 10), false, "a page with text");
+  assert.equal(looksScanned(seen, 3, 10), true);
+  assert.equal(looksScanned(seen, 4, 10), true);
+  assert.equal(looksScanned(seen, 6, 10), false, "a lone figure page (5 not drawn yet)");
+  assert.equal(looksScanned(new Map([[1, true]]), 1, 1), true, "a one-page scan");
+  assert.equal(looksScanned(new Map(), 1, 1), false);
 });

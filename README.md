@@ -62,7 +62,7 @@ node server.js --port=8080 --no-open   # Start the local server on a specific po
 node server.js --help                  # Show all CLI flags and version info
 ```
 
-See [docs/USAGE.md](docs/USAGE.md) for the full controls guide, keyboard shortcuts (`C`, `F`, `R`, `T`, `N`, `B`, `Home`/`End`), connecting an AI assistant over MCP, and FAQ.
+See [docs/USAGE.md](docs/USAGE.md) for the full controls guide, keyboard shortcuts (`C`, `F`, `R`, `T`, `N`, `B`, `L`, `Home`/`End`), connecting an AI assistant over MCP, and FAQ.
 
 ## Safety
 

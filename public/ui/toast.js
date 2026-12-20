@@ -7,6 +7,14 @@ const text = box.querySelector(".toast-text");
 const btn = box.querySelector(".toast-action");
 let timer = 0, onAction = null, ms = 0;
 
+// Say something to screen readers only, when the page already shows it (a bookmark ribbon).
+export function announce(message) {
+  const live = document.querySelector("#announce");
+  if (!live) return;
+  live.textContent = "";
+  setTimeout(() => { live.textContent = message; }, 50); // a change, even for the same words
+}
+
 export function hideToast() {
   clearTimeout(timer);
   timer = 0;
@@ -43,3 +51,5 @@ box.addEventListener("focusout", release);
 box.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.stopPropagation(); hideToast(); }
 });
+// A message about the book that was open does not outlive it.
+window.addEventListener("pdftint:bookclose", () => { if (!onAction) hideToast(); });

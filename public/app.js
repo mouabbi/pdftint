@@ -12,7 +12,8 @@
 //   book.js  opening and closing books: the API other parts (the desktop bridge) build on
 //   bridge.js the desktop server's /api: live MCP tool calls, the library mirror, open by path
 
-import { openPdf, openFile, persistNow } from "./book.js";
+import { openPdf, openFile, persistNow, wentToLibrary } from "./book.js";
+import { toast } from "./ui/toast.js";
 import { applyTheme } from "./ui/theme.js";
 import { initPanel } from "./ui/panel.js";
 import { initComfort } from "./ui/comfort.js";
@@ -57,6 +58,18 @@ applyTheme();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") persistNow(); });
 window.addEventListener("pagehide", persistNow);
 
+// Another tab moved the browser storage to a newer pdftint: this tab can no longer save.
+let staleShown = false;
+window.addEventListener("pdftint:storagestale", () => {
+  if (staleShown) return;
+  staleShown = true;
+  toast("pdftint was updated in another tab. Reload this tab to keep saving your place and notes.", {
+    action: "Reload",
+    onAction: () => location.reload(),
+    ms: 10 * 60e3,
+  });
+});
+
 // Local app only: the server can hand over a book from the command line, lets an AI assistant
 // work with this window (MCP, through bridge.js), and stops when the window closes. It only
 // listens on 127.0.0.1, so the web version doesn't even ask (no 404 in its console).
@@ -66,7 +79,8 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     .then((info) => {
       if (info?.app) new EventSource("alive");
       if (initBridge(info)) initAssistant({ themes });
-      if (info?.name) {
+      // After "Library" (L) a reload stays on the library instead of reopening the book.
+      if (info?.name && !wentToLibrary()) {
         const url = info.v ? "book?v=" + encodeURIComponent(info.v) : "book"; // v: a new book busts the cache
         openPdf({ url }, info.name, { path: typeof info.path === "string" ? info.path : undefined });
       }

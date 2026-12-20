@@ -86,6 +86,35 @@ test("mergeLineRects: one rect per line, tolerant of overlaps and word gaps", ()
   assert.deepEqual(mergeLineRects([[60, 114, 10, 100], [10, 100, 30, 114]]), [[10, 100, 60, 114]]);
 });
 
+test("mergeLineRects: a heading in a big font is a line, a box over several lines is not", () => {
+  const body = [[100, 220, 500, 232], [100, 236, 480, 248], [100, 252, 490, 264], [100, 268, 300, 280]];
+  const heading = [100, 150, 500, 200];
+  assert.deepEqual(mergeLineRects([heading, ...body]), [heading, ...body]);
+  assert.deepEqual(mergeLineRects([[90, 140, 520, 290], ...body]), body, "a block around the lines");
+});
+
+test("findQuote: right-to-left text is marked where its characters are drawn", () => {
+  // Logical order: the first characters are at the right end of the item.
+  const rtl = [{ str: "abcdefghij", dir: "rtl", width: 100, height: 10, transform: [10, 0, 0, 10, 0, 0] }];
+  const [r] = findQuote(rtl, "abc").rects;
+  assert.ok(Math.abs(r[0] - 70) < 0.01 && Math.abs(r[2] - 100) < 0.01, JSON.stringify(r));
+  const [l] = findQuote([{ ...rtl[0], dir: "ltr" }], "abc").rects;
+  assert.ok(Math.abs(l[0]) < 0.01 && Math.abs(l[2] - 30) < 0.01, JSON.stringify(l));
+});
+
+test("findQuote: prefers whole words and the quote's own word breaks", () => {
+  const line = (str, y) => ({ str, width: str.length * 10, height: 10, transform: [10, 0, 0, 10, 0, y], hasEOL: true });
+  const art = findQuote([line("the chapter starts", 100), line("art is long", 80)], "art");
+  assert.equal(art.text, "art");
+  assert.ok(art.rects[0][1] < 90, "on the second line, not inside 'starts'");
+  const phrase = findQuote([line("no therapist here", 100), line("the rapist", 80)], "the rapist");
+  assert.equal(phrase.text, "the rapist");
+  assert.ok(phrase.rects[0][1] < 90);
+  // Punctuation ends a word; with no whole-word match, the first match still counts.
+  assert.equal(findQuote([line("body text.", 100)], "body text").text, "body text");
+  assert.equal(findQuote([line("therapist", 100)], "rapist").text, "rapist");
+});
+
 test("mergeLineRects: vertical text merges into columns", () => {
   const spans = [[100, 10, 114, 60], [100.5, 62, 114, 120], [118, 10, 132, 90]];
   assert.deepEqual(mergeLineRects(spans, { vertical: true }), [[100, 10, 114, 120], [118, 10, 132, 90]]);
@@ -234,12 +263,33 @@ test("notesMarkdown: title, then pages with bookmarks, quotes and notes", () => 
     "",
     "> Later words",
     "",
-    "\\# not a heading",
+    "\\# not a heading\\",
     "second line",
     "",
   ].join("\n"));
   assert.match(notesMarkdown("", []), /^# Untitled\n\n0 notes from pdftint\n$/);
   assert.match(notesMarkdown("B", [{ ...list[3], note: "Read again" }]), /\*\*Bookmark:\*\* Read again/);
+});
+
+test("notesMarkdown: text from the PDF or an AI cannot become Markdown or HTML", () => {
+  const bm = (note) => notesMarkdown("T", [{ ...list[3], note }]);
+  const body = (md) => md.split("\n").slice(6).join("\n");
+  // Images, links and raw HTML stay plain text.
+  const evil = bm("Summary ![](https://evil.example/c?d=NOTES) <img src=x onerror=alert(1)> [click](javascript:alert(1))");
+  assert.match(evil, /\\!\\\[\\\]\(https:\/\/evil\.example\/c\?d=NOTES\) \\<img src=x onerror=alert\(1\)\\> \\\[click\\\]\(javascript:alert\(1\)\)/);
+  assert.doesNotMatch(evil, /(^|[^\\])!\[|(^|[^\\])<img/);
+  // Whole-line constructs: rules, setext headings, fences, lists, code by indentation.
+  assert.equal(body(bm("Heading text\n---")), "**Bookmark:** Heading text\\\n\\---\n");
+  assert.equal(body(bm("```\ncode")), "**Bookmark:** \\`\\`\\`\\\ncode\n");
+  assert.equal(body(bm("a\n===\n~~~\n    indented\n+ item\n1. one\n2) two")),
+    "**Bookmark:** a\\\n\\===\\\n\\~\\~\\~\\\nindented\\\n\\+ item\\\n1\\. one\\\n2\\) two\n");
+  assert.equal(body(bm("x | y & z_*")), "**Bookmark:** x \\| y \\& z\\_\\*\n");
+  // Blank lines stay paragraphs; lines keep their breaks.
+  assert.equal(body(bm("one\ntwo\n\nthree")), "**Bookmark:** one\\\ntwo\n\nthree\n");
+  // The title and quoted text too.
+  const md = notesMarkdown("My *Book* <b>x</b> [a](http://e)", [{ ...list[1], text: "quoted <script>x</script> ![i](http://e/x)" }]);
+  assert.match(md, /^# My \\\*Book\\\* \\<b\\>x\\<\/b\\> \\\[a\\\]\(http:\/\/e\)\n/);
+  assert.match(md, /> quoted \\<script\\>x\\<\/script\\> \\!\\\[i\\\]\(http:\/\/e\/x\)/);
 });
 
 test("exportName: a safe file name from the title", () => {

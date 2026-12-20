@@ -9,15 +9,19 @@
 //   hasBridge()                 true after a successful initBridge().
 //   registerTool(name, fn)      fn(args) → result (may be async). Thrown errors reach the AI as
 //                               { ok: false, error: message }. See mcp.js for each tool's shape.
-//   pushMirror(snapshot)        { books, notes }: saved to library.json, debounced (1 s).
-//   flushMirror()               send a pending mirror now (also done when the page is hidden).
+//   sendMirror(body, leaving)   body: the JSON of { books?, notes? } for library.json (see
+//                               server.js: a half replaces that half). One request at a time,
+//                               in order. leaving: the page is going away, so send it with
+//                               keepalive when it fits (64 KiB). Resolves once it is written;
+//                               rejects with an Error whose `status` is the HTTP status (409:
+//                               the server needs the whole library first).
+//   mirrorIdle()                resolves once the mirror requests sent so far have settled.
 //   openPath(path)              ask the server to open a local PDF → { name, v, path }.
 //                               Rejects with an Error whose message can be shown to the user.
 //   onOpen(fn)                  fn({ name, v, path }) when the server makes a new book current
 //                               (from openPath here or from the AI). Load it from `book?v=<v>`.
 //                               Returns a function that unsubscribes.
 
-const MIRROR_DELAY = 1000;
 const MAX_BACKOFF = 30000;
 const KEEPALIVE_MAX = 60000; // browsers cap keepalive bodies at 64 KiB
 
@@ -27,19 +31,13 @@ let backoff = 1000;
 let lastV = 0;
 const tools = new Map();
 const openers = new Set();
-let mirrorTimer = 0;
-let mirrorPending = null;
+let mirrorChain = Promise.resolve();
 
 export function initBridge(info) {
   if (token || !info?.token || typeof EventSource === "undefined") return Boolean(token);
   token = info.token;
   lastV = Number(info.v) || 0;
   connect();
-  // Save the latest library before the window goes away or into the background.
-  addEventListener("pagehide", () => sendMirror(true));
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") sendMirror(true);
-  });
   return true;
 }
 
@@ -54,31 +52,19 @@ export function onOpen(fn) {
   return () => openers.delete(fn);
 }
 
-export function pushMirror(snapshot) {
-  if (!token) return;
-  mirrorPending = snapshot;
-  clearTimeout(mirrorTimer);
-  mirrorTimer = setTimeout(flushMirror, MIRROR_DELAY);
+// keepalive lets a save finish while the page unloads, but only for small bodies (in bytes); a
+// bigger one is still sent as a normal request (on "hidden" the page usually lives on).
+// Leaving does not wait for the requests before it: the page may have no time left.
+export function sendMirror(body, leaving = false) {
+  if (!token) return Promise.reject(new Error("No desktop server."));
+  const send = () => post("api/mirror", body, "PUT", leaving && new Blob([body]).size < KEEPALIVE_MAX);
+  if (leaving) return send();
+  const p = mirrorChain.then(send);
+  mirrorChain = p.catch(() => {});
+  return p;
 }
 
-export function flushMirror() {
-  sendMirror(false);
-}
-
-// keepalive lets a save finish while the page unloads, but only for small bodies (in bytes);
-// a bigger one is still tried as a normal request.
-function sendMirror(leaving) {
-  clearTimeout(mirrorTimer);
-  if (!token || !mirrorPending) return;
-  const snapshot = mirrorPending;
-  const body = JSON.stringify(snapshot);
-  mirrorPending = null;
-  const keepalive = leaving && new Blob([body]).size < KEEPALIVE_MAX;
-  post("api/mirror", body, "PUT", keepalive).catch(() => {
-    // Keep it for the next save, unless a newer snapshot has arrived since.
-    if (!mirrorPending) mirrorPending = snapshot;
-  });
-}
+export const mirrorIdle = () => mirrorChain;
 
 export async function openPath(path) {
   if (!token) throw new Error("Opening by path needs the pdftint desktop app.");
@@ -110,7 +96,7 @@ async function post(url, body, method = "POST", keepalive = false) {
   });
   if (r.status === 204) return null;
   const out = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(out?.error || `Request failed (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(out?.error || `Request failed (${r.status})`), { status: r.status });
   return out;
 }
 

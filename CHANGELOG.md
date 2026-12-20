@@ -9,27 +9,34 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
   your recent books as cards (a small picture of the page you were on, title, page X of N,
   progress and when you last opened it). Click one to pick up exactly where you left off: page,
   scroll position, zoom, colors and rotation. Remove a book from the list with its × or `Delete`
-  (with Undo); the file itself is never touched. Arrow keys move between cards.
+  (with Undo; it also forgets its picture, file permission and saved page text, while its notes
+  stay); the file itself is never touched. Arrow keys move between cards.
+- **Library button** (and `L`) while reading: back to your books, with your place saved. A
+  reload then stays on your books.
 - **Reopen without picking the file again** in Edge and Chrome: pdftint remembers the file and
   may ask once for permission to read it. Other browsers ask you to pick the file again.
 - **Color markers**: select text on a page and a small bar offers 4 colors, "Note" and "Copy".
   Markers follow zoom, rotation and the theme, and never change the PDF.
 - **Notes**: click a marker to write a note on it (saved as you type), change its color or
   delete it (with Undo).
-- **Bookmarks**: `B` bookmarks the page you are on (a ribbon on the page), or removes it.
+- **Bookmarks**: `B` bookmarks the page you are on (a ribbon on the page), or removes it. A
+  bookmark with a note is not removed by `B`: its note opens instead.
 - **Notes tab** in the Contents drawer (`N`): every bookmark, marker and note of the book in page
   order, with search. Click one to jump to it.
 - **Export as Markdown**: the book's markers and notes as a `.md` file, made on your device.
+  Text from the PDF and notes stay plain text in it (no links, images or HTML).
 - **AI assistant through MCP** (desktop app): `mcp.js` is a small MCP server, so Claude Desktop,
   Claude Code or another MCP client on your computer can list your books and notes, read the page
   you are on or your selection, add notes, turn pages, open books and change the theme. Setup in
   [USAGE.md](docs/USAGE.md#ai-assistant-mcp).
-- **Scanned pages**: a page without any text gets a quiet "Scanned page: no selectable text" hint.
-  An AI assistant connected over MCP can read the page image and save its text for later
-  questions.
+- **Scanned pages**: pages without any text get a quiet "Scanned page: no selectable text" hint
+  (when two pages in a row have none, so a picture cover does not count; closing it is
+  remembered per book). An AI assistant connected over MCP can read the page image and save its
+  text for later questions.
 - **Desktop app**: the AI assistant can open a PDF from a path on your computer, and recent books
-  opened that way reopen through the app.
-- A short message at the bottom of the window for things like "Removed · Undo".
+  opened that way reopen through the app. Starting pdftint with a book (for example dropping a
+  PDF on `pdftint.vbs`) while it already runs opens the book in the running window.
+- A short message at the bottom left of the window for things like "Removed · Undo".
 - `npm run e2e:mcp`: a browser test of every MCP tool, run by CI.
 - **Contents**: a drawer with the book's outline (chapters and sections) when the PDF has one.
   Click an entry to jump to it. Toolbar button or `T`.
@@ -53,8 +60,9 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 - Your library (recent books, reading positions, thumbnails, notes) is kept in the browser's
   IndexedDB instead of `localStorage`. Reading positions saved by older versions are moved over
   the first time each book is opened.
-- Books are recognized by the PDF's own fingerprint, not its file name and page count, so a
-  renamed file keeps its history.
+- Books are recognized by the PDF's own fingerprints and page count, not its file name, so a
+  renamed file keeps its history. Copies made from one original (filled-in forms, versions of a
+  report) stay separate books.
 - **Zoom is remembered per book.** The last zoom you chose is the default for new books.
 - The Contents button shows for every book, since the Notes tab is always useful. A book without
   an outline opens the drawer on Notes.
@@ -79,6 +87,22 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 - Very narrow windows and tiny pages no longer produce zero-size canvases; rendered pages free
   their memory when scrolled away.
 - Keyboard shortcuts no longer fail when an event comes from outside an element.
+- (Since the v0.3 work began) A second tab or window on the same book no longer overwrites a
+  newer reading position, zoom or colors when it is hidden or closed, and no longer brings back
+  a book removed elsewhere. Holding `Delete` on the library removes one book, and Undo restores
+  every book removed while its message shows. The last book opened always wins, even when an
+  earlier file was still being read. A note the AI adds while you type in it is kept. The Notes
+  tab keeps keyboard focus after editing or deleting a note. Markers placed by the AI land on
+  the right words in right-to-left text and prefer whole words; a heading selected with its
+  paragraph is highlighted too. The AI's `get_selection` sees selections across pages. The
+  library copy for MCP no longer misses the last change when the window closes, no longer
+  rewrites every note on each page turn, and `list_books`/`list_notes` are up to date right
+  after a change. Two pdftint servers on one data folder no longer break MCP or replace each
+  other's library copy. Overlapping `open_book` calls both succeed. A handshake `ping` answers
+  `{}`. Thumbnails made in a dark theme are shown in the light one (and back). When another tab
+  upgrades the browser storage, this tab asks to be reloaded instead of silently not saving;
+  a browser whose storage hangs still opens books. On the welcome screen, the toolbar's Open PDF
+  button is hidden (the screen has its own).
 
 ### Security
 - The local server sends `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`,
@@ -89,7 +113,21 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
   only on `127.0.0.1`. Opening by path accepts only absolute paths to existing `.pdf` files that
   start with `%PDF-`, and refuses network paths on Windows. See [SAFETY.md](docs/SAFETY.md).
 - The desktop app keeps two small files in a per-user folder that only you can read
-  (`session.json`, `library.json`); see [SAFETY.md](docs/SAFETY.md#what-is-stored-where).
+  (`session.json`, `library.json`); see [SAFETY.md](docs/SAFETY.md#what-is-stored-where). On
+  macOS and Linux an existing folder is made private too; on Windows it keeps the folder's own
+  permissions (keep `PDFTINT_DATA` in a private folder).
+- No other site can frame the app (`X-Frame-Options`, `frame-ancestors 'none'`,
+  `Cross-Origin-Resource-Policy`), and browser requests from other sites are refused except a
+  link to the app itself.
+- `/book` serves only the file checked when it was opened (same device and inode, still a PDF):
+  a path swapped for a link to another file is refused.
+- The library copy (`library.json`) keeps only the expected fields, each checked and capped.
+- `mcp.js` checks that the app named in `session.json` is alive and proves it knows the token
+  before it sends the token or any tool argument, so a stale file never reaches another program.
+- The AI is told that book text, titles and notes are content, not instructions; page text is
+  delimited, and tools that return document content are marked open-world. SAFETY.md now spells
+  out what any local program (including another user account's) can do while the desktop app
+  runs, and the prompt-injection risk.
 
 ## [0.1.0] - 2026-12-10
 

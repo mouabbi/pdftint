@@ -158,6 +158,31 @@ test("enforces GET/HEAD methods, handles HEAD /book, and sets security headers",
   assert.ok(port);
 });
 
+test("no other site can frame the app or read its files", async () => {
+  for (const p of ["", "book", "book-info", "app.js"]) {
+    const r = await fetch(base + p, { method: "HEAD" });
+    assert.equal(r.headers.get("x-frame-options"), "DENY", p);
+    assert.equal(r.headers.get("content-security-policy"), "frame-ancestors 'none'", p);
+    assert.equal(r.headers.get("cross-origin-resource-policy"), "same-origin", p);
+  }
+  const { host } = new URL(base);
+  const from = (site, mode, dest) => ({ Host: host, "Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest });
+  assert.equal(await get("/", from("cross-site", "navigate", "iframe")), 403, "a frame on another site");
+  assert.equal(await get("/", from("same-site", "navigate", "iframe")), 403, "a frame on another port");
+  assert.equal(await get("/book-info", from("cross-site", "cors", "empty")), 403);
+  assert.equal(await get("/book", from("cross-site", "navigate", "document")), 403, "only the app itself, not the book");
+  assert.equal(await get("/", from("cross-site", "navigate", "document")), 200, "a link to the app still works");
+  assert.equal(await get("/book-info", from("same-origin", "cors", "empty")), 200);
+  assert.equal(await get("/", from("none", "navigate", "document")), 200, "typed address");
+});
+
+test("book-info proves the server knows the session token, without sending it", async () => {
+  const { proof } = await (await fetch(base + "book-info?proof=abcdef0123456789")).json();
+  const { sessionProof } = await import("../datadir.js");
+  assert.equal(proof, sessionProof(token, "abcdef0123456789"));
+  assert.equal((await (await fetch(base + "book-info?proof=bad!")).json()).proof, undefined);
+});
+
 // ---- /api/* (docs/DESIGN-v0.3.md §5) ------------------------------------------------------------
 
 test("writes session.json with the port, token and pid", async () => {
@@ -245,6 +270,25 @@ test("mirror writes library.json atomically and validates its shape", async () =
   const big = { books: [{ id: "a", pad: "x".repeat(5 * 1024 * 1024) }], notes: [] };
   assert.equal((await put(big)).status, 413);
   assert.equal(JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8")).books[0].page, 6, "bad requests leave the file alone");
+
+  // Only known fields, checked and capped, reach the file.
+  assert.equal((await put({
+    books: [{ id: "abc", name: 7, pages: 10, page: 2, progress: 5, extra: "x", path: "/p.pdf" }],
+    notes: [{ id: "n1", book: "abc", kind: "marker", page: 1, color: 9, text: "t".repeat(3000), note: "n", rects: [[1, 2, 3, 4]], evil: true }],
+  })).status, 204);
+  saved = JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8"));
+  assert.deepEqual(saved.books, [{ id: "abc", pages: 10, page: 2, progress: 1, path: "/p.pdf" }]);
+  assert.deepEqual(Object.keys(saved.notes[0]).sort(), ["book", "id", "kind", "note", "page", "text"]);
+  assert.equal(saved.notes[0].text.length, 2000);
+  assert.equal((await put({ books: [], notes: [{ id: "n", book: "b", kind: "comment" }] })).status, 400, "unknown kind");
+
+  // One half replaces only that half.
+  assert.equal((await put({ books: [{ id: "abc", name: "Moved.pdf", page: 9 }] })).status, 204);
+  saved = JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8"));
+  assert.deepEqual([saved.books[0].page, saved.notes.length], [9, 1]);
+  assert.equal((await put({ notes: [] })).status, 204);
+  saved = JSON.parse(fs.readFileSync(path.join(DATA, "library.json"), "utf8"));
+  assert.deepEqual([saved.books[0].page, saved.notes.length], [9, 0]);
 });
 
 test("call answers 503 when no window is open", async () => {
@@ -324,7 +368,7 @@ test("open validates the path, then makes the file the current book and tells th
   try {
     const r = await open(copy);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { ok: true, name: "Copy of sample.pdf", v: 1, path: copy });
+    assert.deepEqual(r.json, { ok: true, name: "Copy of sample.pdf", v: 1, path: copy, shown: true });
     assert.deepEqual((await page.next("open")).data, { name: "Copy of sample.pdf", v: 1, path: copy });
 
     const info = await (await fetch(base + "book-info")).json();
@@ -342,6 +386,27 @@ test("open validates the path, then makes the file the current book and tells th
       assert.equal(gone.status, 410, "unknown version " + v);
       await gone.arrayBuffer();
     }
+
+    // The file checked at open is the one served: once its path names another file (here a
+    // new file renamed over it, as a swapped link would), or it stops being a PDF, it is gone.
+    const swap = path.join(DATA, "swap.pdf");
+    fs.copyFileSync(BOOK, swap);
+    const v = (await open(swap)).json.v;
+    assert.equal((await fetch(base + "book?v=" + v, { method: "HEAD" })).status, 200);
+    const other = path.join(DATA, "other.tmp");
+    fs.writeFileSync(other, "%PDF-1.4 but another file");
+    fs.renameSync(other, swap);
+    const swapped = await fetch(base + "book?v=" + v);
+    assert.equal(swapped.status, 410);
+    assert.doesNotMatch(await swapped.text(), /another file/);
+
+    const inPlace = path.join(DATA, "in-place.pdf");
+    fs.copyFileSync(BOOK, inPlace);
+    const w = (await open(inPlace)).json.v;
+    fs.writeFileSync(inPlace, "secret, not a PDF"); // same file, new contents
+    const changed = await fetch(base + "book?v=" + w);
+    assert.equal(changed.status, 410);
+    assert.doesNotMatch(await changed.text(), /secret/);
   } finally {
     page.close();
   }
@@ -365,6 +430,96 @@ test("app mode still stops when its window closes, and removes its session.json"
     assert.equal(fs.existsSync(path.join(data, "session.json")), false);
   } finally {
     s.child.kill();
+    removeDir(data);
+  }
+});
+
+// ---- two pdftint servers on one data folder (docs/DESIGN-v0.3.md §5, "Session") ---------------
+
+const session = (data) => {
+  try { return JSON.parse(fs.readFileSync(path.join(data, "session.json"), "utf8")); } catch { return null; }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("a second server leaves a live owner's session and library alone, and takes over once it is gone", async () => {
+  const data = tempDir("pdftint-two-");
+  const a = startServer(["--no-open", "--port=4401"], data);
+  let b, c;
+  try {
+    await a.started;
+    assert.equal(session(data).pid, a.child.pid);
+
+    // B: an app window on another port, same data folder.
+    b = startServer(["--app", "--no-open", "--port=4405"], data);
+    const bBase = await b.started;
+    await sleep(500);
+    assert.equal(session(data).pid, a.child.pid, "B must not take a live session");
+    const bToken = (await (await fetch(bBase + "book-info")).json()).token;
+    const bLib = { books: [{ id: "b-only", name: "B.pdf" }], notes: [] };
+    const half = await request(bBase, "PUT", "/api/mirror", { headers: auth(bToken), body: JSON.stringify({ books: [] }) });
+    assert.equal(half.status, 409, "a half before the whole library");
+    assert.equal((await request(bBase, "PUT", "/api/mirror", { headers: auth(bToken), body: JSON.stringify(bLib) })).status, 204);
+    await sleep(200);
+    assert.equal(fs.existsSync(path.join(data, "library.json")), false, "only the session owner writes library.json");
+
+    // B's window closes: B exits, and A's session stays.
+    const bExit = new Promise((resolve) => b.child.on("exit", resolve));
+    await new Promise((resolve) => {
+      const req = http.get(bBase + "alive", (res) => res.once("data", () => { req.destroy(); resolve(); }));
+    });
+    assert.equal(await bExit, 0);
+    assert.equal(session(data)?.pid, a.child.pid, "B's exit must not delete A's session");
+
+    // C waits while A lives; once A is gone, C takes the session and writes its library.
+    c = startServer(["--no-open", "--port=4406"], data);
+    const cBase = await c.started;
+    const cToken = (await (await fetch(cBase + "book-info")).json()).token;
+    const cLib = { books: [{ id: "c-book", name: "C.pdf" }], notes: [] };
+    assert.equal((await request(cBase, "PUT", "/api/mirror", { headers: auth(cToken), body: JSON.stringify(cLib) })).status, 204);
+    assert.equal(session(data).pid, a.child.pid);
+    const aExit = new Promise((resolve) => a.child.on("exit", resolve));
+    a.child.kill();
+    await aExit;
+    for (let i = 0; i < 20 && session(data)?.pid !== c.child.pid; i++) {
+      await sleep(300);
+      await (await fetch(cBase + "book-info")).arrayBuffer(); // a page asking: C checks the session again
+    }
+    assert.equal(session(data)?.pid, c.child.pid);
+    assert.equal(session(data).token, cToken);
+    for (let i = 0; i < 20 && !fs.existsSync(path.join(data, "library.json")); i++) await sleep(100);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, "library.json"), "utf8")).books.map((x) => x.id), ["c-book"]);
+  } finally {
+    a.child.kill();
+    b?.child.kill();
+    c?.child.kill();
+    await sleep(200);
+    removeDir(data);
+  }
+});
+
+test("launching with a book while pdftint runs opens it in the running app", async () => {
+  const data = tempDir("pdftint-handover-");
+  const a = startServer(["--no-open", "--port=4411"], data);
+  let page;
+  try {
+    const aBase = await a.started;
+    const aToken = (await (await fetch(aBase + "book-info")).json()).token;
+    page = fakePage(aBase, aToken);
+    await page.ready;
+    const second = spawn(process.execPath, ["server.js", BOOK, "--no-open", "--port=4411"], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: data } });
+    let out = "";
+    second.stdout.on("data", (x) => (out += x));
+    const code = await new Promise((resolve) => second.on("exit", resolve));
+    assert.equal(code, 0, out);
+    assert.match(out, /already running at http:\/\/127\.0\.0\.1:4411\//);
+    assert.deepEqual((await page.next("open")).data, { name: "sample.pdf", v: 1, path: BOOK });
+    const info = await (await fetch(aBase + "book-info")).json();
+    assert.equal(info.name, "sample.pdf");
+    assert.equal(session(data).pid, a.child.pid);
+  } finally {
+    page?.close();
+    a.child.kill();
+    await sleep(200);
     removeDir(data);
   }
 });

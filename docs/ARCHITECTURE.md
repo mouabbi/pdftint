@@ -70,7 +70,7 @@ Every drawn page fires `pdftint:pagerender` (`{ num, div, view, rotation }`) on 
 
 The browser is the single source of truth, in the web app and the desktop app alike.
 
-- **Book identity**: pdf.js's `doc.fingerprints[0]`, or `name|pages` when a PDF has none.
+- **Book identity**: pdf.js's `doc.fingerprints[0]`, plus `fingerprints[1]` when it differs and the page count (`<fp0>[-<fp1>]-p<pages>`), or `name|pages` when a PDF has none.
 - **Storage (`store/db.js`)**: IndexedDB database `pdftint`, stores `books`, `thumbs`, `handles`, `notes` (index `book`) and `pagetext` (key `[book, page]`). When IndexedDB is unavailable the same calls run on in-memory maps.
 - **Writes are lazy**: the reading position is stored 400 ms after scrolling stops, other book changes 300 ms after the change, a note 500 ms after typing stops, and everything at once when the window is hidden or closed. The book record is read once when the book opens.
 - **Thumbnails** are made from the canvas already drawn for the current page (WebP, 160 px wide, about 4 KB), at most every 30 s and when the book closes.
@@ -85,9 +85,18 @@ AI client ──stdio──▶ mcp.js ──HTTP + token──▶ server.js ─�
                        └── reads library.json ◀────┴──── PUT /api/mirror ◀───┘
 ```
 
-- `server.js` writes `session.json` (port, token) when it starts; `mcp.js` reads it to find the app.
+- `server.js` writes `session.json` (port, token, pid) when it starts, unless another live pdftint
+  owns it; then it takes it over only once that one is gone. `mcp.js` reads it to find the app,
+  and first checks that the process is alive and that the server proves it knows the token
+  (`GET /book-info?proof=<nonce>` answers an HMAC), so a stale file never sends anything to
+  another program. Launching with a book while pdftint runs hands the book to the running app.
 - Live tools (`get_current`, `get_page_text`, `get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`, `add_note`, `set_theme`) go `POST /api/call` → the newest window's event stream → its handler in `ui/assistant.js` → `POST /api/bridge/reply`.
-- Offline tools (`list_books`, `list_notes`) read `library.json`, which the window rewrites (debounced) whenever the library or notes change. It holds no thumbnails, file handles or OCR text.
+- Offline tools (`list_books`, `list_notes`) read `library.json`, written only by the server that
+  owns the session. The window sends it in two halves: the books at most every 15 s (a page turn
+  changes only them), the notes 300 ms after they change; when the window is hidden or closed it
+  sends what changed at once, from memory, with `keepalive` when it fits. While the app runs, the
+  list tools first ask the window to send its latest copy (`sync_library`, not listed as a tool).
+  It holds no thumbnails, file handles or OCR text.
 - Opening by path: `POST /api/open` makes the file the server's current book (`/book?v=<n>`) and tells the window to load it.
 - No OCR engine is bundled. An AI client reads a scanned page's image (`get_page_image`) and saves the text (`save_page_text`) into the `pagetext` store.
 - Details and limits: [SAFETY.md](SAFETY.md) and [DESIGN-v0.3.md](DESIGN-v0.3.md).

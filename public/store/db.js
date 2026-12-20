@@ -3,8 +3,14 @@
 // windows), the same calls work on plain in-memory maps: the app still works, it just
 // forgets when the tab closes. Every call settles: failures are logged and give
 // undefined / [] / false, so storage trouble never breaks reading.
+//
+// Only a first open that fails (or hangs, OPEN_TIMEOUT) means "no IndexedDB here" and switches
+// to memory for good. A later failure is not latched: the next call tries again. When another
+// tab upgrades the database to a newer version, this tab's code is out of date: it fires
+// "pdftint:storagestale" on window so the reader can be asked to reload.
 
 const NAME = "pdftint", VERSION = 1;
+const OPEN_TIMEOUT = 5000; // generous: a slow disk is fine, only a hang falls back
 
 // The schema of version 1. Changing it needs a new VERSION and an upgrade step.
 const STORES = {
@@ -25,11 +31,35 @@ function useMemory(why) {
   return null;
 }
 
+let worked = false; // IndexedDB opened at least once in this tab
+
+function stale() {
+  if (typeof dispatchEvent === "function" && typeof CustomEvent === "function") dispatchEvent(new CustomEvent("pdftint:storagestale"));
+}
+
 function openDb() {
   if (typeof indexedDB === "undefined") return Promise.resolve(useMemory("no IndexedDB"));
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (db, why) => {
+      if (settled) {
+        db?.close(); // opened after we stopped waiting: the tab already went on without it
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (db) {
+        worked = true;
+        return resolve(db);
+      }
+      if (!worked) return resolve(useMemory(why));
+      console.warn("pdftint: browser storage is unavailable for now:", why);
+      dbp = null; // try again on the next call
+      resolve(null);
+    };
+    const timer = setTimeout(() => finish(null, "IndexedDB did not open in time"), OPEN_TIMEOUT);
     let req;
-    try { req = indexedDB.open(NAME, VERSION); } catch (e) { resolve(useMemory(e)); return; }
+    try { req = indexedDB.open(NAME, VERSION); } catch (e) { finish(null, e); return; }
     req.onupgradeneeded = () => {
       const db = req.result;
       for (const [name, { keyPath, indexes }] of Object.entries(STORES)) {
@@ -40,12 +70,16 @@ function openDb() {
     };
     req.onsuccess = () => {
       const db = req.result;
-      // Another tab upgrading to a newer version: step aside instead of blocking it.
-      db.onversionchange = () => { db.close(); dbp = null; };
+      // Another tab upgrading to a newer version: step aside instead of blocking it, and say
+      // this tab must be reloaded (its code knows only the old version).
+      db.onversionchange = () => { db.close(); dbp = null; stale(); };
       db.onclose = () => { dbp = null; };
-      resolve(db);
+      finish(db);
     };
-    req.onerror = () => resolve(useMemory(req.error));
+    req.onerror = () => {
+      if (req.error?.name === "VersionError") stale();
+      finish(null, req.error);
+    };
     req.onblocked = () => console.warn("pdftint: storage is busy in another tab");
   });
 }
@@ -77,9 +111,13 @@ const done = (req) => new Promise((resolve, reject) => {
 });
 
 // Run fn(objectStore) in one transaction; resolves with fn's request result once committed.
+// Without a database it resolves undefined in the memory fallback, and rejects otherwise.
 async function run(store, mode, fn) {
   const d = await db();
-  if (!d) return undefined;
+  if (!d) {
+    if (memory) return undefined;
+    throw new Error("browser storage is unavailable");
+  }
   return new Promise((resolve, reject) => {
     const tx = d.transaction(store, mode);
     let result;
@@ -122,6 +160,41 @@ export async function del(store, key) {
   return true;
 }
 
+// Change one record in one transaction (get, then put), so no other write can come between.
+// fn(old) returns the new record, or undefined to leave it as it is (e.g. it is gone).
+// Resolves true if a record was written.
+export async function update(store, key, fn) {
+  if (!memory) {
+    const d = await db();
+    if (d) {
+      return new Promise((resolve) => {
+        let wrote = false;
+        try {
+          const tx = d.transaction(store, "readwrite");
+          const os = tx.objectStore(store);
+          const req = os.get(key);
+          req.onsuccess = () => {
+            const next = fn(req.result);
+            if (next !== undefined) {
+              os.put(next);
+              wrote = true;
+            }
+          };
+          tx.oncomplete = () => resolve(wrote);
+          tx.onerror = tx.onabort = () => resolve(safe("write", false)(tx.error));
+        } catch (e) {
+          resolve(safe("write", false)(e));
+        }
+      });
+    }
+    if (!memory) return false;
+  }
+  const next = fn(copy(memory[store].get(memKey(key))));
+  if (next === undefined) return false;
+  memory[store].set(keyOf(store, next), copy(next));
+  return true;
+}
+
 // Every record of a store.
 export async function all(store) {
   if (!memory) {
@@ -145,6 +218,7 @@ export async function byIndex(store, index, value) {
 // index with a key cursor, so no record is read.
 export async function indexKeys(store, index) {
   const d = memory ? null : await db();
+  if (!d && !memory) return [];
   if (d) {
     const keys = await new Promise((resolve, reject) => {
       const out = [];
@@ -176,6 +250,20 @@ export async function delPrefix(store, first) {
     try { if (JSON.parse(k)[0] === first) memory[store].delete(k); } catch {}
   }
   return true;
+}
+
+// Every record whose array key starts with `first`, e.g. byPrefix("pagetext", book).
+export async function byPrefix(store, first) {
+  if (!memory) {
+    const range = IDBKeyRange.bound([first], [first, []]);
+    const list = await run(store, "readonly", (s) => s.getAll(range)).catch(safe("read", []));
+    if (!memory) return list || [];
+  }
+  const out = [];
+  for (const [k, v] of memory[store]) {
+    try { if (JSON.parse(k)[0] === first) out.push(copy(v)); } catch {}
+  }
+  return out;
 }
 
 // Delete several records of one store in one transaction.

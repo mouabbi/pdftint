@@ -86,23 +86,41 @@ const noteEntry = (n) => ({
 const validBook = (b) => isObject(b) && typeof b.id === "string" && b.id.length > 0;
 const validNote = (n) => isObject(n) && typeof n.id === "string" && n.id.length > 0 && typeof n.book === "string" && n.book.length > 0;
 
-// books: library records (most recent first); notes: stored note records of every book.
-// Over the size cap, the notes edited longest ago are left out (books always fit: at most 50).
-export function mirrorSnapshot(books, notes, maxBytes = MIRROR_MAX_BYTES) {
-  const outBooks = (Array.isArray(books) ? books : []).filter(validBook).slice(0, MIRROR_MAX_BOOKS).map(bookEntry);
-  let outNotes = (Array.isArray(notes) ? notes : []).filter(validNote).map(noteEntry);
-  if (outNotes.length > MIRROR_MAX_NOTES || bytes(JSON.stringify({ books: outBooks, notes: outNotes })) > maxBytes) {
-    outNotes.sort((a, b) => (b.updated || 0) - (a.updated || 0));
-    let size = bytes(JSON.stringify({ books: outBooks, notes: [] }));
+// The two halves of the mirror, sent apart (a page turn changes only the books).
+// books: library records (most recent first). At most 50 are kept, so they always fit.
+export const mirrorBooks = (books) => (Array.isArray(books) ? books : []).filter(validBook).slice(0, MIRROR_MAX_BOOKS).map(bookEntry);
+
+// notes: stored note records of every book. Over the size cap (room: bytes left for them), the
+// notes edited longest ago are left out.
+export function mirrorNotes(notes, room = MIRROR_MAX_BYTES) {
+  let out = (Array.isArray(notes) ? notes : []).filter(validNote).map(noteEntry);
+  if (out.length > MIRROR_MAX_NOTES || bytes(JSON.stringify(out)) > room) {
+    out.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    let size = 2;
     const kept = [];
-    for (const n of outNotes) {
+    for (const n of out) {
       size += bytes(JSON.stringify(n)) + 1;
-      if (size > maxBytes || kept.length >= MIRROR_MAX_NOTES) break;
+      if (size > room || kept.length >= MIRROR_MAX_NOTES) break;
       kept.push(n);
     }
-    outNotes = kept;
+    out = kept;
   }
-  return { books: outBooks, notes: outNotes };
+  return out;
+}
+
+// Both halves at once, the books first (they always fit).
+export function mirrorSnapshot(books, notes, maxBytes = MIRROR_MAX_BYTES) {
+  const outBooks = mirrorBooks(books);
+  const room = maxBytes - bytes(JSON.stringify({ books: outBooks, notes: [] }));
+  return { books: outBooks, notes: mirrorNotes(notes, room) };
+}
+
+// Whether an empty page looks scanned (ui/scanned.js): one page without text is not enough, since
+// a cover, a full-page figure or a blank page has none either. empty: page → true when its text
+// layer came in empty, false when it had text (pages not drawn yet are missing).
+export function looksScanned(empty, page, pages) {
+  if (empty.get(page) !== true) return false;
+  return pages === 1 || empty.get(page - 1) === true || empty.get(page + 1) === true;
 }
 
 // A short fingerprint of a string (FNV-1a), to skip sending a mirror identical to the last one

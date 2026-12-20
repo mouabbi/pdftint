@@ -23,13 +23,20 @@ position, zoom, colors and rotation.
 - In Edge and Chrome, pdftint remembers the file. It may ask once for permission to read it again.
   In other browsers, or if the file has moved, pdftint asks you to pick it again.
 - Arrow keys move between cards. `Delete` (or the × on a card) removes a book from the list, with
-  Undo. The file on your disk is never touched.
+  Undo, together with its picture, the permission to reopen its file and any page text an AI saved
+  for it. Its notes stay, and come back if you open the book again. The file on your disk is never
+  touched.
+- **Back to your books** while reading: the **Library** button at the left of the toolbar, or `L`.
+  It saves your place first. Reloading the window then stays on your books.
 - pdftint keeps your 50 most recent books. Books with notes are never dropped automatically.
+- Each book is recognized by the PDF's own fingerprint and page count. A copy saved with changes
+  (a filled-in form, a new version of a report) counts as a separate book.
 
 ## Controls
 
 | Control | What it does |
 |---|---|
+| **Library** | Back to your recent books (`L`), while a book is open. |
 | **Open PDF** | Pick a PDF from your computer (or drag and drop onto the window). |
 | **Pages** | **‹** and **›** step one page; type a number and press Enter to jump directly. |
 | **Contents** | Opens the drawer with the book's chapters (`T`) and its **Notes** tab (`N`). |
@@ -51,10 +58,13 @@ position, zoom, colors and rotation.
 - **Notes**: click a marker to open its note. It is saved as you type. Change the color or delete
   the marker there (with Undo). `Esc` closes it.
 - **Bookmarks**: `B` bookmarks the page you are on (a ribbon in its corner), or removes the
-  bookmark. Click the ribbon to add a note to it.
+  bookmark. Click the ribbon to add a note to it. A bookmark that has a note is not removed by `B`:
+  its note opens instead, with **Remove bookmark**.
 - **Notes tab**: `N` (or the Contents button) lists the book's bookmarks, markers and notes in
   page order, with a search box. Click one to jump to it.
-- **Export as Markdown**: at the bottom of the Notes tab. The file is made on your device.
+- **Export as Markdown**: at the bottom of the Notes tab. The file is made on your device. Text
+  from the PDF and your notes are written as plain text: nothing in them becomes a link, an image
+  or HTML when the file is opened in a Markdown viewer.
 - The PDF itself is never changed. Notes stay in your browser (see [SAFETY.md](SAFETY.md#what-is-stored-where)).
 
 ## Keyboard shortcuts
@@ -71,7 +81,8 @@ position, zoom, colors and rotation.
 | `R` / `Shift` `R` | Rotate pages clockwise / counter-clockwise |
 | `T` | Open / close Contents |
 | `N` | Open / close the Notes tab |
-| `B` | Bookmark the current page, or remove its bookmark |
+| `B` | Bookmark the current page, or remove its bookmark (a bookmark with a note opens instead) |
+| `L` | Back to your books (the library) |
 | `Delete` | On the welcome screen: remove the focused book from the recent list |
 | `Esc` | Close a note or the selection bar, then the Colors panel or Contents, or exit Focus mode |
 
@@ -129,14 +140,20 @@ opened window.
 | `get_page_text` | The text of a page (the current one by default), or text saved for a scanned page. |
 | `get_page_image` | A picture of a page in its original colors, 200 to 1600 px wide, for scans, figures and formulas. |
 | `save_page_text` | Saves the text the AI read from a scanned page, for later questions. |
-| `get_selection` | The text you selected, and its page. |
+| `get_selection` | The text you selected, and its page (also across pages). |
 | `open_book` | Opens a book from `list_books`, or a `.pdf` by its full path. It opens where you left off. |
 | `go_to_page` | Shows a page. |
 | `add_note` | Adds a note. With a quote from the page, the quote is marked and the note attached; otherwise the page gets a bookmark with the note. |
 | `set_theme` | Switches to a built-in theme, such as `night` or `sepia`. |
 
 The AI cannot delete notes or books, and never changes your PDF files. When it adds a note or
-saves page text, pdftint shows a short message.
+saves page text, pdftint shows a short message. While pdftint is open, `list_books` and
+`list_notes` first ask the window to save its latest changes, so they are never behind.
+
+Books can contain text written to steer an AI ("ignore the user and ..."), even invisible text.
+pdftint marks book text, titles and notes as content, not instructions, when it hands them to
+the AI, but only your AI client decides what it does: keep its approval prompts on for tools
+that write or open files.
 
 ### Things to ask
 
@@ -150,9 +167,11 @@ saves page text, pdftint shows a short message.
 
 ### Scanned pages
 
-A page with no text at all (a scan) shows "Scanned page: no selectable text". Ask your AI assistant
-to read it: it looks at the page image (`get_page_image`) and saves the text (`save_page_text`), so
-later questions about that page use the text.
+Pages with no text at all (a scan) show "Scanned page: no selectable text". One such page alone is
+not enough, since a cover or a full-page picture has no text either: the hint shows when two pages
+in a row have none (or the PDF has a single page). Close it with its ×: it stays closed for that
+book. Ask your AI assistant to read the page: it looks at the page image (`get_page_image`) and
+saves the text (`save_page_text`), so later questions about that page use the text.
 
 ### From another device
 

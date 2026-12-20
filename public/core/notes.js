@@ -85,16 +85,26 @@ export function snippet(s, max = 140) {
 
 // ---- Markdown export
 
-// Text that would turn into Markdown structure at the start of a line is escaped.
-const escapeLine = (s) => s.replace(/^(\s*)([#>*+-]|\d+[.)])(\s)/, "$1\\$2$3");
-const quoteBlock = (s) => s.split(/\r?\n/).map((l) => "> " + escapeLine(l).trimEnd()).join("\n");
-const paragraph = (s) => s.split(/\r?\n/).map((l) => escapeLine(l).trimEnd()).join("\n").trim();
+// Quoted text comes from the PDF and notes may come from an AI, so nothing in them may become
+// Markdown or HTML when the export is opened in a viewer: no images or links (a remote image
+// would be fetched), no raw HTML, no code fences, headings, lists, tables or rules. Every
+// character with a meaning in Markdown is escaped; whole-line constructs are escaped at the
+// start of each line (and leading spaces, which would make code, are dropped).
+const escapeInline = (s) => s.replace(/[\\`*_[\]<>|!~&]/g, "\\$&");
+const escapeLine = (s) => escapeInline(s.trim()).replace(/^([#+=-])/, "\\$1").replace(/^(\d+)([.)])/, "$1\\$2");
+const quoteBlock = (s) => s.split(/\r?\n/).map((l) => "> " + escapeLine(l)).join("\n");
+// A note's own line breaks stay line breaks (a backslash at the end of a line), blank lines
+// stay paragraphs.
+const paragraph = (s) => {
+  const lines = s.split(/\r?\n/).map(escapeLine);
+  return lines.map((l, i) => (l && lines[i + 1] ? l + "\\" : l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+};
 
 // The book's notes as Markdown: its title, then each page that has notes, with its bookmarks,
 // quoted text and notes. date: shown under the title (e.g. "2026-12-19"), optional.
 export function notesMarkdown(title, notes, { date = "" } = {}) {
   const list = sortNotes(notes);
-  const head = `# ${escapeLine(String(title || "Untitled").replace(/\s+/g, " ").trim())}`;
+  const head = `# ${escapeInline(String(title || "Untitled").replace(/\s+/g, " ").trim())}`;
   const count = list.length === 1 ? "1 note" : `${list.length} notes`;
   const out = [head, "", `${count} from pdftint${date ? ` · ${date}` : ""}`];
   let page = 0;

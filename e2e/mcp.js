@@ -190,7 +190,7 @@ try {
   step("mcp.js lists " + names.length + " tools");
 
   const cur = mcp.jsonOf(await mcp.call("get_current"));
-  check(cur.title === "sample" && cur.pages === 3 && cur.page === 1 && /^[0-9a-f]+$/.test(cur.id), "get_current", cur);
+  check(cur.title === "sample" && cur.pages === 3 && cur.page === 1 && /^[0-9a-f]+(-[0-9a-f]+)?-p3$/.test(cur.id), "get_current", cur);
   step("get_current: " + JSON.stringify(cur));
 
   const text1 = mcp.textOf(await mcp.call("get_page_text", { page: 1 }));
@@ -202,14 +202,12 @@ try {
   await page.locator(".page").first().locator(".marks .mark.c2").waitFor();
   step("add_note marked the quote on page 1");
 
-  const notes = await until(async () => {
-    const t = mcp.textOf(await mcp.call("list_notes", { query: "e2e test" }));
-    return t.startsWith("{") && JSON.parse(t);
-  }, "the note in list_notes");
+  // list_notes asks the window to save first: the new note is there at once.
+  const notes = JSON.parse(mcp.textOf(await mcp.call("list_notes", { query: "e2e test" })));
   check(notes.notes[0]?.text === "black body text" && notes.notes[0]?.title === "sample.pdf", "list_notes", notes);
   const books = mcp.jsonOf(await mcp.call("list_books"));
   check(books.books[0]?.id === cur.id && books.books[0]?.notes === 1, "list_books", books);
-  step("list_notes and list_books read the mirrored library");
+  step("list_notes and list_books read the mirrored library, right after a change");
 
   const went = mcp.jsonOf(await mcp.call("go_to_page", { page: 2 }));
   check(went.page === 2 && went.pages === 3, "go_to_page", went);
@@ -275,12 +273,25 @@ try {
   await page.locator(".page").first().locator(".marks .mark.c2").waitFor();
   step("open_book by id reopened the sample, with its marker");
 
-  const after = await until(async () => {
-    const b = mcp.jsonOf(await mcp.call("list_books"));
-    return b.books.length === 2 && b;
-  }, "both books in list_books");
-  check(after.books.some((b) => b.title === "Scanned book.pdf"), "list_books", after);
+  const after = mcp.jsonOf(await mcp.call("list_books"));
+  check(after.books.length === 2 && after.books.some((b) => b.title === "Scanned book.pdf"), "list_books", after);
   step("list_books has both books");
+
+  // Two open_book calls at once: each finishes before the next starts, both succeed, and the
+  // one asked for last is the book that stays.
+  const [first, second] = await Promise.all([mcp.call("open_book", { path: scanned }), mcp.call("open_book", { id: cur.id })]);
+  check(mcp.jsonOf(first).title === "Scanned book" && mcp.jsonOf(second).title === "sample", "overlapping open_book", [mcp.textOf(first), mcp.textOf(second)]);
+  check(mcp.jsonOf(await mcp.call("get_current")).title === "sample", "the last open_book wins");
+  step("overlapping open_book calls both succeed, in order");
+
+  // The scanned book again: its hint was closed, and stays closed.
+  await mcp.call("open_book", { path: scanned });
+  await page.locator(".page canvas").first().waitFor();
+  await page.waitForTimeout(1500);
+  check((await page.locator(".scan-hint").count()) === 0, "a closed scanned-page hint stays closed for that book");
+  await mcp.call("open_book", { id: cur.id });
+  await page.waitForFunction(() => document.querySelector("#title").textContent === "sample");
+  step("a closed scanned-page hint stays closed when the book is opened again");
 
   const bad = await mcp.request("tools/call", { name: "go_to_page", arguments: { page: 99 } });
   check(bad.isError && /at most|from 1 to/.test(mcp.textOf(bad)), "go_to_page past the end is refused", bad);
@@ -289,6 +300,16 @@ try {
   await page.waitForTimeout(300); // let late work report errors
   if (errors.length) throw new Error("errors in the page:\n" + errors.join("\n"));
   step("no console errors in the desktop page");
+
+  // The last change before the window closes reaches library.json: a page turn is normally
+  // copied at most every 15 s, so only the flush on close can make it this fast.
+  await mcp.call("list_books"); // the window just sent its books: the next copy would wait
+  await mcp.call("go_to_page", { page: 3 });
+  await page.waitForTimeout(700); // the position is saved 400 ms after scrolling stops
+  await page.close({ runBeforeUnload: true });
+  const mirrored = () => JSON.parse(fs.readFileSync(path.join(data, "library.json"), "utf8")).books.find((b) => b.id === cur.id)?.page;
+  await until(() => mirrored() === 3, "page 3 in library.json after the window closed", 3000);
+  step("closing the window copies its last page turn to library.json");
 
   // ---- the plain web version: no server, so no bridge and no request for it.
   web = await startStatic();

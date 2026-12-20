@@ -20,11 +20,26 @@ import { showPanel, drawPanel, syncDraft } from "./ui/panel.js";
 import { setFocus } from "./ui/focus.js";
 import { loadOutline, clearOutline } from "./ui/outline.js";
 import { openBookRecord, saveHandle } from "./store/books.js";
+import { hideToast } from "./ui/toast.js";
 import { bookId, bookTitle } from "./core/library.js";
 
 export { listBooks, getBook } from "./store/books.js";
 
 let currentTask = null; // the pdf.js loading task of the open (or opening) book
+let openSeq = 0; // every open or close counts: a file still being read when another was asked for is dropped
+
+// The desktop app reopens the book the server names at each start (app.js). After the reader
+// went back to the library, a reload of this tab stays there.
+const LIBRARY_KEY = "pdftint.inLibrary";
+const remember = (inLibrary) => {
+  try {
+    if (inLibrary) sessionStorage.setItem(LIBRARY_KEY, "1");
+    else sessionStorage.removeItem(LIBRARY_KEY);
+  } catch {}
+};
+export const wentToLibrary = () => {
+  try { return sessionStorage.getItem(LIBRARY_KEY) === "1"; } catch { return false; }
+};
 
 // Each book gets its own pdf.js worker, stopped with it. Sharing one worker opens the next
 // book about 250 ms sooner, but measured with a 300-page book it kept ~25 MB more while
@@ -65,6 +80,9 @@ function showNoDocument(message) {
 
 // Close the open book and show the welcome screen with the recent books.
 export function closeBook() {
+  openSeq++;
+  remember(true);
+  hideToast(); // an Undo for this book's notes has nothing to act on on the welcome screen
   leaveBook(); // while its pages are still there
   state.doc = null;
   currentTask?.destroy().catch(() => {});
@@ -85,6 +103,8 @@ export function closeBook() {
 // Resolves with a copy of the book's library record once it is on screen, or null if it could
 // not be opened or another book was opened meanwhile.
 export async function openPdf(src, name, opts = {}) {
+  openSeq++;
+  remember(false);
   $("#openError").textContent = "";
   $("#title").textContent = "Opening " + name + "…";
   // Close the previous book (or a book still loading). In pdf.js the loading task owns the
@@ -157,8 +177,12 @@ async function detect(doc) {
 // Open a File (from the picker, drag & drop or a stored handle). The file is read in the
 // browser and never uploaded anywhere.
 export async function openFile(file, handle) {
+  const my = ++openSeq;
+  if (!state.doc) $("#title").textContent = "Opening " + file.name + "…";
   try {
-    return await openPdf({ data: new Uint8Array(await file.arrayBuffer()) }, file.name, { handle });
+    const data = new Uint8Array(await file.arrayBuffer());
+    if (my !== openSeq) return null; // another book was asked for while this file was read
+    return await openPdf({ data }, file.name, { handle });
   } catch (e) {
     if (!state.doc) $("#openError").textContent = "Could not read " + file.name + ": " + e.message;
     else console.error(e);

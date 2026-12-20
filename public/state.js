@@ -1,7 +1,7 @@
 // State shared by the app's modules, plus small DOM and storage helpers.
 
 import { sanitizeSettings } from "./core/palette.js";
-import { saveRecord } from "./store/books.js";
+import { updateRecord } from "./store/books.js";
 
 export const $ = (s) => document.querySelector(s);
 
@@ -51,12 +51,26 @@ export function saveSettings() {
 }
 
 // Remember something about the open book (position, zoom, custom colors, rotation). The
-// record in memory changes now; the write to storage waits for a quiet moment.
-let bookTimer = 0, bookDirty = false;
+// record in memory changes now; the write to storage waits for a quiet moment. Only fields
+// that really changed are written, on top of the stored record (store/books.js updateRecord):
+// a window that only sits there never overwrites what another window saved since.
+let bookTimer = 0, dirty = {};
+const same = (a, b) =>
+  a === b ||
+  (typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 1e-4) ||
+  (a !== null && b !== null && typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
+
 export function saveBook(patch) {
   if (!state.book) return;
-  Object.assign(state.book, patch);
-  bookDirty = true;
+  let changed = false;
+  for (const [k, v] of Object.entries(patch)) {
+    if (same(state.book[k], v)) continue;
+    const value = v !== null && typeof v === "object" ? structuredClone(v) : v;
+    state.book[k] = value;
+    dirty[k] = value;
+    changed = true;
+  }
+  if (!changed) return;
   clearTimeout(bookTimer);
   bookTimer = setTimeout(flushBook, 300);
 }
@@ -65,9 +79,10 @@ export function saveBook(patch) {
 export function flushBook() {
   clearTimeout(bookTimer);
   bookTimer = 0;
-  if (!bookDirty || !state.book) return Promise.resolve(true);
-  bookDirty = false;
-  return saveRecord({ ...state.book, accents: { ...state.book.accents } });
+  const patch = dirty;
+  dirty = {};
+  if (!state.book || !Object.keys(patch).length) return Promise.resolve(true);
+  return updateRecord(state.book.id, patch);
 }
 
 // record: the library record of the book being opened, or null when no book is open.

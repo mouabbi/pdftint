@@ -4,9 +4,11 @@
 // (no thumbnails in memory).
 //
 // Keyboard: Tab reaches the "Continue" card, then the grid as one stop; arrow keys, Home and
-// End move between cards; Enter opens; Delete removes (with Undo).
+// End move between cards; Enter opens; Delete removes (with Undo). While a book is open, the
+// Library button (or L) closes it and comes back here.
 
-import { $ } from "../state.js";
+import { $, state } from "../state.js";
+import { closeBook } from "../book.js";
 import { listBooks, getBook, getThumb, getHandle, removeBook, restoreBook } from "../store/books.js";
 import { bookTitle, pageLabel, openedLabel } from "../core/library.js";
 import { toast } from "./toast.js";
@@ -17,6 +19,7 @@ let urls = []; // thumbnail object URLs in use, revoked when the cards go
 let gen = 0; // render generation: an older render still loading draws nothing
 let renderTimer = 0;
 let focusId = null; // the card to focus after the next render (after a removal or an undo)
+const FIRST = Symbol("first card"); // focusId: the first card, whichever it is
 
 // Desktop app only (hook for the server, docs/DESIGN-v0.3.md §4 and §5): fn(book) is called
 // to reopen a book that has a `path` and no usable file handle. It resolves true if it
@@ -89,12 +92,14 @@ function card(b, thumb, now, main) {
   const pic = el("span", "book-thumb");
   pic.setAttribute("aria-hidden", "true");
   if (thumb) {
-    const url = URL.createObjectURL(thumb);
+    const url = URL.createObjectURL(thumb.blob);
     urls.push(url);
     const img = el("img");
     img.alt = "";
     img.decoding = "async";
     img.src = url;
+    // The theme it was made in: the stylesheet turns it around when the theme now differs.
+    if (typeof thumb.dark === "boolean") img.dataset.dark = thumb.dark ? "1" : "0";
     pic.append(img);
   } else pic.append(el("span", "book-letter", title.trim().charAt(0).toUpperCase() || "?"));
 
@@ -163,11 +168,24 @@ async function render() {
 
   const want = focusId || had;
   focusId = null;
-  if (want) {
+  if (want === FIRST) {
+    const target = document.querySelector(".book .book-open");
+    if (target) focusCard(target);
+  } else if (want) {
     const target = document.querySelector(`.book[data-id="${CSS.escape(want)}"] .book-open`);
     if (target) focusCard(target);
     else if (had) $("#openWelcome").focus();
   }
+}
+
+// Close the open book and come back to the library, with the keyboard on its first card.
+export function backToLibrary() {
+  if (!state.doc && !document.body.classList.contains("has-doc")) return;
+  const fromBar = document.activeElement?.closest?.("#bar");
+  closeBook();
+  focusId = FIRST;
+  // The Library button is gone with the book: keep the focus on the welcome screen meanwhile.
+  if (fromBar || document.activeElement === document.body) $("#openWelcome").focus({ preventScroll: true });
 }
 
 // Draw soon: several changes in a row (remove = 3 stores) draw once.
@@ -191,6 +209,7 @@ function gridKeys(e) {
   if (!btn) return;
   if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
+    if (e.repeat) return; // a held key removes one book, not the whole list
     const li = btn.closest(".book");
     remove(li.dataset.id, bookTitle(btn.title));
     return;
@@ -208,17 +227,40 @@ function gridKeys(e) {
   if (cards[to]) focusCard(cards[to]);
 }
 
+// Books removed while the last Undo toast is up: Undo puts all of them back.
+const UNDO_MS = 6000;
+let undo = { items: [], until: 0 };
+const removing = new Set(); // ids being removed now: a second press on the same card does nothing
+
 async function remove(id, title) {
+  if (removing.has(id)) return;
+  removing.add(id);
   // Keyboard focus moves on to the next card (or the one before) once this one is gone.
   const all = [...document.querySelectorAll(".book")];
   const at = all.findIndex((li) => li.dataset.id === id);
   const next = all[at + 1] || all[at - 1];
   if (document.activeElement?.closest?.(".book")) focusId = next?.dataset.id || null;
-  const saved = await removeBook(id);
+  let saved;
+  try {
+    saved = await removeBook(id);
+  } finally {
+    removing.delete(id);
+  }
   if (!document.querySelector(".book")) $("#openWelcome").focus();
-  toast(`Removed “${title}” from recent books`, {
+  if (!saved) return; // already gone (removed in another tab): nothing to undo
+  if (Date.now() > undo.until) undo = { items: [], until: 0 };
+  undo.items.push({ id, saved, title });
+  undo.until = Date.now() + UNDO_MS;
+  const batch = undo;
+  const n = batch.items.length;
+  toast(n === 1 ? `Removed “${title}” from recent books` : `Removed ${n} books from recent books`, {
     action: "Undo",
-    onAction: () => { focusId = id; restoreBook(saved); },
+    ms: UNDO_MS,
+    onAction: () => {
+      if (undo === batch) undo = { items: [], until: 0 };
+      focusId = batch.items[0].id;
+      for (const item of batch.items) restoreBook(item.saved);
+    },
   });
 }
 
@@ -227,6 +269,7 @@ export function initLibrary({ open, pickFile }) {
   openFile = open;
   pick = pickFile;
   $("#library").addEventListener("keydown", gridKeys);
+  $("#libraryBtn").addEventListener("click", backToLibrary);
   window.addEventListener("pdftint:library", renderSoon);
   // Draw when the welcome screen appears, let go of everything when a book opens.
   let wasVisible = null;

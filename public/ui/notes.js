@@ -12,7 +12,8 @@
 //   addBookmark({ page, note? })          the page's bookmark (one per page; a new note is added
 //                                         to an existing bookmark's note)
 //   toggleBookmark(page?)                 add or remove the bookmark of a page (default: the
-//                                         current one). Resolves { added, note }.
+//                                         current one). Resolves { added, note }; a bookmark
+//                                         with a note is kept: { added: false, kept: true, note }.
 //   createNote(fields)                    a note from { kind, page, color, rects, text, note }
 //   updateNote(id, patch, { delay? })     change note / color; delay > 0 debounces the write
 //   removeNote(id) / restoreNote(record)  delete (resolves with the record, for Undo) / put back
@@ -158,10 +159,12 @@ export async function addBookmark({ page, note = "" } = {}) {
 }
 
 // B: bookmark the page, or take its bookmark away. Resolves { added, note } (note: the
-// bookmark made, or the one removed, for Undo), or null without a book.
+// bookmark made, or the one removed, for Undo), or null without a book. A bookmark with a
+// written note (the reader's or the AI's) is not taken away by one key: { kept: true, note }.
 export async function toggleBookmark(page = currentPage()) {
   if (!book || !validPage(page)) return null;
   const old = bookmarkOf(page);
+  if (old?.note.trim()) return { added: false, kept: true, note: copy(old) };
   if (old) return { added: false, note: await removeNote(old.id) };
   return { added: true, note: await createNote({ kind: "bookmark", page }) };
 }

@@ -8,9 +8,18 @@ import {
 
 const FP = "4f1c2a9be0d3c7a8f6e5d4c3b2a19087";
 
-test("bookId: the pdf.js fingerprint, else the old name|pages key", () => {
-  assert.equal(bookId([FP, null], "a.pdf", 3), FP);
-  assert.equal(bookId([FP.toUpperCase()], "a.pdf", 3), FP, "lowercased");
+test("bookId: the pdf.js fingerprints and page count, else the old name|pages key", () => {
+  assert.equal(bookId([FP, null], "a.pdf", 3), FP + "-p3");
+  assert.equal(bookId([FP.toUpperCase()], "a.pdf", 3), FP + "-p3", "lowercased");
+  assert.equal(bookId([FP, FP], "a.pdf", 3), FP + "-p3", "an unchanged revision adds nothing");
+  // Two documents made from one original share /ID[0]: they must not share an id.
+  const alice = bookId([FP, "aaaa0000aaaa0000"], "form-alice.pdf", 3);
+  const bob = bookId([FP, "bbbb0000bbbb0000"], "form-bob.pdf", 9);
+  assert.equal(alice, FP + "-aaaa0000aaaa0000-p3");
+  assert.notEqual(alice, bob);
+  assert.notEqual(bookId([FP, "aaaa0000aaaa0000"], "x.pdf", 3), bookId([FP, "bbbb0000bbbb0000"], "y.pdf", 3), "same page count, other revision");
+  assert.notEqual(bookId([FP, null], "x.pdf", 3), bookId([FP, null], "y.pdf", 4), "no revision id: the page count tells them apart");
+  assert.equal(bookId([FP, "junk!"], "a.pdf", 3), FP + "-p3");
   assert.equal(bookId([], "a.pdf", 3), "a.pdf|3");
   assert.equal(bookId(null, "a.pdf", 3), "a.pdf|3");
   assert.equal(bookId(["not hex!"], "a.pdf", 3), "a.pdf|3");

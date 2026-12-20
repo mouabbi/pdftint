@@ -23,6 +23,7 @@ const NAMES = ["yellow", "green", "blue", "pink"];
 
 let openId = null; // the note shown in the popover
 let returnTo = null; // where focus goes when the popover closes
+let typed = null; // the note text this popover last saved (to tell other changes from ours)
 
 const pct = (v, total) => (v / total * 100).toFixed(4) + "%";
 
@@ -141,7 +142,16 @@ function syncPop() {
     d.setAttribute("aria-checked", String(i === n.color));
     d.tabIndex = i === n.color ? 0 : -1;
   });
+  // While the reader types, the box is left alone, unless the note was changed from elsewhere
+  // (the AI added to it): then it shows the new text, caret kept, so the next keystroke
+  // saves both instead of overwriting the addition.
   if (document.activeElement !== text) text.value = n.note;
+  else if (n.note !== typed && n.note !== text.value) {
+    const { selectionStart: a, selectionEnd: b } = text;
+    text.value = n.note;
+    text.setSelectionRange(Math.min(a, n.note.length), Math.min(b, n.note.length));
+  }
+  typed = null;
   $("#noteDelete").textContent = marker ? "Delete marker" : "Remove bookmark";
 }
 
@@ -152,6 +162,7 @@ export function openNote(id, { focus = false, from = null } = {}) {
   if (openId && openId !== id) flushNotes();
   openId = id;
   returnTo = from;
+  typed = null;
   pop.hidden = false;
   syncPop();
   place();
@@ -167,7 +178,9 @@ export function closeNote({ restoreFocus = false } = {}) {
   const back = returnTo;
   returnTo = null;
   if (restoreFocus || pop.contains(document.activeElement)) {
-    (back?.isConnected ? back : viewer).focus({ preventScroll: true });
+    // A Notes list item is drawn again on every change: find the new one for the same note.
+    const again = !back?.isConnected && back?.dataset?.id && document.querySelector(`#notesList .note-item[data-id="${CSS.escape(back.dataset.id)}"]`);
+    (back?.isConnected ? back : again || viewer).focus({ preventScroll: true });
   }
   return true;
 }
@@ -194,7 +207,11 @@ const pageDrawn = (num) => new Promise((resolve) => {
   document.addEventListener("pdftint:pagerender", done);
 });
 
-text.addEventListener("input", () => { if (openId) updateNote(openId, { note: text.value }, { delay: 500 }); });
+text.addEventListener("input", () => {
+  if (!openId) return;
+  typed = text.value;
+  updateNote(openId, { note: text.value }, { delay: 500 });
+});
 
 function setColor(i) {
   if (!openId) return;

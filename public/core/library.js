@@ -14,10 +14,19 @@ const str = (v, max) => (typeof v === "string" && v.length > 0 && v.length <= ma
 // The id pdftint used before v0.3, and still uses when a PDF has no fingerprint.
 export const legacyId = (name, pages) => name + "|" + pages;
 
-// pdf.js gives every document a fingerprint: the same file keeps it when renamed or moved.
+const hex = (f) => typeof f === "string" && /^[0-9a-f]{8,128}$/i.test(f);
+
+// A book's id, from pdf.js's fingerprints: the same file keeps it when renamed or moved.
+// The first fingerprint (the PDF's permanent /ID, or a hash of its first 1 KB) is shared by
+// every copy made from one original: filled copies of a form, v1 and v2 of a report. So the
+// second one (the /ID of this revision, when it differs) and the page count are part of the
+// id too: two such files are two books with their own place and notes. A file saved again
+// with changes is a new revision, so it starts as a new book.
 export function bookId(fingerprints, name, pages) {
-  const f = Array.isArray(fingerprints) ? fingerprints[0] : null;
-  return typeof f === "string" && /^[0-9a-f]{8,128}$/i.test(f) ? f.toLowerCase() : legacyId(name, pages);
+  const [first, second] = Array.isArray(fingerprints) ? fingerprints : [];
+  if (!hex(first)) return legacyId(name, pages);
+  const rev = hex(second) && second.toLowerCase() !== first.toLowerCase() ? "-" + second.toLowerCase() : "";
+  return `${first.toLowerCase()}${rev}-p${Number.isInteger(pages) && pages >= 0 ? pages : 0}`;
 }
 
 // A zoom is null (fit to width) or a scale between 0.25 and 8.

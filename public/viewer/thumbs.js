@@ -31,6 +31,7 @@ export function captureThumb() {
   const src = currentCanvas(), id = state.bookId;
   if (!src || !id || lastCanvas?.deref() === src) return Promise.resolve();
   lastCanvas = new WeakRef(src); // a new render (page, zoom, theme) is a new canvas
+  const dark = !!state.palette?.dark; // the welcome screen turns it around on a theme of the other kind
   lastAt = Date.now();
   const w = Math.min(WIDTH, src.width);
   const h = Math.max(1, Math.round((src.height * w) / src.width));
@@ -40,7 +41,7 @@ export function captureThumb() {
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(src, 0, 0, w, h);
   return toSmallBlob(small)
-    .then((blob) => blob && saveThumb(id, blob))
+    .then((blob) => blob && saveThumb(id, blob, { dark }))
     .catch((e) => console.warn("pdftint: no thumbnail", e))
     .finally(() => { small.width = small.height = 0; });
 }

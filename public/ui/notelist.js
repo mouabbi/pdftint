@@ -51,6 +51,9 @@ function render() {
   if (!isNotesOpen()) return;
   const query = search.value.trim();
   const notes = listNotes({ query });
+  // The keyboard stays where it was: on the same note, or where a deleted one was.
+  const had = list.contains(document.activeElement) ? document.activeElement.closest(".note-item") : null;
+  const hadAt = had ? [...list.querySelectorAll(".note-item")].indexOf(had) : -1;
   const frag = document.createDocumentFragment();
   let page = 0, group = null;
   for (const n of notes) {
@@ -63,6 +66,11 @@ function render() {
     group.append(item(n));
   }
   list.replaceChildren(frag);
+  if (had) {
+    const items = [...list.querySelectorAll(".note-item")];
+    const same = items.find((b) => b.dataset.id === had.dataset.id);
+    (same || items[Math.min(hadAt, items.length - 1)] || (all ? search : $("#closeOutline"))).focus({ preventScroll: true });
+  }
   empty.hidden = all > 0;
   noMatch.hidden = !all || notes.length > 0;
   search.parentElement.hidden = !all;
