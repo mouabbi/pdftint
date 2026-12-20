@@ -480,7 +480,8 @@ test("a second server leaves a live owner's session and library alone, and takes
     const aExit = new Promise((resolve) => a.child.on("exit", resolve));
     a.child.kill();
     await aExit;
-    for (let i = 0; i < 20 && session(data)?.pid !== c.child.pid; i++) {
+    // Generous: on Windows a refused connection to the dead port takes ~2 s per check.
+    for (let i = 0; i < 60 && session(data)?.pid !== c.child.pid; i++) {
       await sleep(300);
       await (await fetch(cBase + "book-info")).arrayBuffer(); // a page asking: C checks the session again
     }
