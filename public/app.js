@@ -1,98 +1,45 @@
 // pdftint: read any PDF in the colors you like.
 //
 // This file starts the app and wires the parts together:
-//   core/    color math, palette, recolor loop, color detection (pure, tested in test/)
-//   viewer/  pdf.js setup, page rendering, sampling pages for colors
-//   ui/      colors panel, eye comfort, toolbar, contents, focus mode, reading progress, opening files, keyboard
+//   core/    color math, palette, recolor loop, color detection, library rules, page geometry,
+//            notes (pure, tested in test/)
+//   store/   IndexedDB: the library of recent books, thumbnails, file handles, notes
+//   viewer/  pdf.js setup, page rendering, thumbnails, sampling pages for colors
+//   ui/      colors panel, eye comfort, toolbar, contents, focus mode, reading progress, opening
+//            files, the welcome screen's library, toasts, keyboard, notes: markers, bookmarks, the
+//            selection bar and the Notes tab (ui/notes.js holds the notes API), the scanned
+//            page hint, the AI assistant's tools (ui/assistant.js, desktop app only)
+//   book.js  opening and closing books: the API other parts (the desktop bridge) build on
+//   bridge.js the desktop server's /api: live MCP tool calls, the library mirror, open by path
 
-import { $, state, openBook } from "./state.js";
-import { pdfjsLib, PDF_OPTS } from "./viewer/pdf.js";
-import { clearPages, showDocument } from "./viewer/pages.js";
-import { detectColors } from "./viewer/detect.js";
+import { openPdf, openFile, persistNow, wentToLibrary } from "./book.js";
+import { toast } from "./ui/toast.js";
 import { applyTheme } from "./ui/theme.js";
-import { initPanel, showPanel, drawPanel, syncDraft } from "./ui/panel.js";
+import { initPanel } from "./ui/panel.js";
 import { initComfort } from "./ui/comfort.js";
 import { initToolbar } from "./ui/toolbar.js";
-import { initFocus, setFocus } from "./ui/focus.js";
-import { initOutline, loadOutline, clearOutline } from "./ui/outline.js";
+import { initFocus } from "./ui/focus.js";
+import { initOutline } from "./ui/outline.js";
 import { initProgress } from "./ui/progress.js";
 import { initFiles } from "./ui/files.js";
+import { initLibrary } from "./ui/library.js";
 import { initKeys } from "./ui/keys.js";
+import { initThumbs } from "./viewer/thumbs.js";
+import { initBridge } from "./bridge.js";
+import { initAssistant } from "./ui/assistant.js";
+import "./ui/notelist.js"; // the Notes tab; markers, bookmarks and the selection bar come with ui/keys.js
+import "./ui/scanned.js"; // the hint on pages without text
+
+// For other modules: import these from the modules named below, not from app.js: app.js
+// imports the other modules and waits at the top level, so importing it back makes a cycle.
+export { openPdf, openFile, closeBook, currentBook, listBooks, getBook } from "./book.js";
+export { reopen, setPathOpener } from "./ui/library.js";
+export { listNotes, addNote, addMarker, addBookmark, toggleBookmark } from "./ui/notes.js";
+export { currentSelection } from "./ui/selection.js";
 
 const themes = await fetch("themes.json")
   .then((r) => r.json())
   .catch(() => [{ id: "original", name: "Original", page: "#ffffff", text: "#000000" }]);
-
-let currentTask = null; // the pdf.js loading task of the open (or opening) book
-
-// Back to the welcome screen, e.g. after a file could not be opened.
-function showNoDocument(message) {
-  document.body.classList.remove("has-doc");
-  setFocus(false);
-  document.title = "pdftint";
-  $("#pageCount").textContent = "/ 0";
-  $("#pageNum").value = 1;
-  $("#title").textContent = "";
-  $("#title").title = "";
-  $("#openError").textContent = message;
-  drawPanel(); // no book: the panel stops listing the last book's colors
-}
-
-// src: pdf.js source options ({ data } or { url }); name: the file name to show.
-async function loadDoc(src, name) {
-  $("#openError").textContent = "";
-  $("#title").textContent = "Opening " + name + "…";
-  // Close the previous book (or a book still loading). In pdf.js the loading task owns the
-  // document: PDFDocumentProxy itself has no destroy().
-  state.doc = null;
-  currentTask?.destroy().catch(() => {});
-  clearPages();
-  clearOutline();
-  openBook(""); // no book: forget the last book's custom colors and rotation
-  state.detected = { paper: null, text: null, clusters: [] };
-  syncDraft();
-
-  const task = (currentTask = pdfjsLib.getDocument({ ...PDF_OPTS, ...src }));
-  let opened = false;
-  task.onProgress = ({ loaded, total }) => {
-    if (total && !opened && task === currentTask) $("#title").textContent = `Opening ${name}… ${Math.round((loaded / total) * 100)}%`;
-  };
-  let doc;
-  try { doc = await task.promise; }
-  catch (e) {
-    if (task === currentTask) showNoDocument("Could not open " + name + ": " + e.message);
-    return;
-  }
-  if (task !== currentTask) return; // another book was opened meanwhile
-  opened = true;
-  document.body.classList.add("has-doc");
-  state.doc = doc;
-  openBook(name + "|" + doc.numPages); // this book's reading position, custom colors and rotation
-  applyTheme(); // drop the last book's color groups from the palette until this book's are found
-  syncDraft();
-  const title = name.replace(/\.pdf$/i, "");
-  document.title = title + " · pdftint";
-  $("#title").textContent = title;
-  $("#title").title = name;
-  $("#pageCount").textContent = "/ " + doc.numPages;
-  $("#pageNum").max = doc.numPages;
-
-  await showDocument(doc);
-  loadOutline(doc);
-
-  // Find the book's colors, then show the panel so the reader can pick a theme.
-  state.detecting = true;
-  showPanel();
-  const found = await detectColors(doc, () => state.doc === doc).catch((e) => {
-    if (state.doc === doc) console.error(e); // otherwise: cancelled because another book was opened
-    return null;
-  });
-  if (state.doc !== doc) return;
-  state.detecting = false;
-  if (found) state.detected = found;
-  applyTheme(); // detected colors change the palette
-  drawPanel();
-}
 
 initPanel(themes);
 initOutline();
@@ -100,16 +47,43 @@ initComfort();
 initToolbar();
 initFocus();
 initProgress();
-const pick = initFiles(loadDoc);
+initThumbs();
+const pick = initFiles(openFile);
 initKeys({ pick });
+initLibrary({ open: openFile, pickFile: pick });
 applyTheme();
 
-// Local app only: the server can hand over a book from the command line, and stops when
-// the window closes. In the web version there is no server and these requests just fail.
-fetch("book-info")
-  .then((r) => (r.ok ? r.json() : null))
-  .then((info) => {
-    if (info?.app) new EventSource("alive");
-    if (info?.name) loadDoc({ url: "book" }, info.name);
-  })
-  .catch(() => {});
+// Hiding or closing the page: save the reading position and a fresh thumbnail now, not after
+// the usual pause (the tab may be gone by then).
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") persistNow(); });
+window.addEventListener("pagehide", persistNow);
+
+// Another tab moved the browser storage to a newer pdftint: this tab can no longer save.
+let staleShown = false;
+window.addEventListener("pdftint:storagestale", () => {
+  if (staleShown) return;
+  staleShown = true;
+  toast("pdftint was updated in another tab. Reload this tab to keep saving your place and notes.", {
+    action: "Reload",
+    onAction: () => location.reload(),
+    ms: 10 * 60e3,
+  });
+});
+
+// Local app only: the server can hand over a book from the command line, lets an AI assistant
+// work with this window (MCP, through bridge.js), and stops when the window closes. It only
+// listens on 127.0.0.1, so the web version doesn't even ask (no 404 in its console).
+if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+  fetch("book-info", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((info) => {
+      if (info?.app) new EventSource("alive");
+      if (initBridge(info)) initAssistant({ themes });
+      // After "Library" (L) a reload stays on the library instead of reopening the book.
+      if (info?.name && !wentToLibrary()) {
+        const url = info.v ? "book?v=" + encodeURIComponent(info.v) : "book"; // v: a new book busts the cache
+        openPdf({ url }, info.name, { path: typeof info.path === "string" ? info.path : undefined });
+      }
+    })
+    .catch(() => {});
+}

@@ -1,16 +1,25 @@
 // The page stack: lays out every page, renders only the ones near the screen,
 // recolors them (in a worker: see recolor.js), lays the selectable text over them, and keeps
-// track of zoom, rotation and the current page.
+// track of zoom, rotation, the current page and the reading position (saved in the book's
+// library record through state.saveBook).
+//
+// Every page drawn fires a "pdftint:pagerender" event on document, detail { num, div, view,
+// rotation }, for layers drawn over pages (markers: ui/marks.js) and for thumbnails
+// (viewer/thumbs.js). view is the page's view box in PDF space, rotation its own /Rotate plus
+// the reader's turn: with core/geometry.js they place things in PDF space on the page.
+// Once a page's text layer is in, "pdftint:pagetext" { num, div, empty } follows (empty: a
+// page with no text, like a scan).
 
-import { $, state, load, save, saveSettings, saveBook } from "../state.js";
+import { $, state, saveSettings, saveBook, flushBook } from "../state.js";
 import { pdfjsLib } from "./pdf.js";
 import { recolorImage } from "./recolor.js";
+import { progressFrom } from "../core/library.js";
 
 const viewer = $("#viewer");
 const stack = $("#pages");
 const MAX_PARALLEL = 2;
 
-let pages = []; // { num, div, w, h, ver, busy, task, text }
+let pages = []; // { num, div, w, h, ver, busy, task, text, view, rotation, scale, turn }
 let baseW = 612, baseH = 792, scale = 1;
 let renderVer = 0, running = 0, curPage = 1;
 const near = new Set();
@@ -94,6 +103,10 @@ async function renderPage(p) {
   p.text?.cancel();
   p.div.replaceChildren(canvas, textLayer(p, page, cssScale, rotation));
   p.ver = ver;
+  p.view = page.view;
+  p.rotation = rotation;
+  p.scale = cssScale; p.turn = state.rotation; // what the text layer was laid out for
+  document.dispatchEvent(new CustomEvent("pdftint:pagerender", { detail: { num: p.num, div: p.div, view: p.view, rotation } }));
 }
 
 // Invisible, selectable text over the canvas, at the page's size on screen. It fills in after
@@ -110,6 +123,13 @@ function textLayer(p, page, cssScale, rotation) {
     });
     p.text = text;
     text.render()
+      .then(() => {
+        // "pdftint:pagetext" { num, div, empty }: empty means no text at all, as on a scanned
+        // page (ui/scanned.js). Counted from the text already fetched for the layer.
+        if (p.text !== text) return;
+        const empty = !text.textContentItemsStr.some((s) => s.trim());
+        document.dispatchEvent(new CustomEvent("pdftint:pagetext", { detail: { num: p.num, div: p.div, empty } }));
+      })
       .catch((e) => { if (e?.name !== "AbortException") console.warn("pdftint: no text layer for page", p.num, e); })
       .finally(() => { if (p.text === text) p.text = null; });
   } catch (e) {
@@ -137,6 +157,7 @@ export function redraw() {
 
 export function clearPages() {
   clearTimeout(saveTimer);
+  saveTimer = 0;
   renderVer++;
   for (const p of pages) { p.task?.cancel(); p.text?.cancel(); }
   curPage = 1;
@@ -164,9 +185,9 @@ export async function showDocument(doc) {
   stack.append(frag);
   pages.forEach((p) => io.observe(p.div));
 
-  const pos = load(state.docKey, null);
-  if (pos && pages[pos.page - 1]) {
-    const p = pages[pos.page - 1];
+  const pos = state.book; // the record read when the book opened: no storage read here
+  if (pos && (pos.page > 1 || pos.frac)) {
+    const p = pages[Math.min(pages.length, pos.page) - 1];
     viewer.scrollTop = p.div.offsetTop + pos.frac * p.div.offsetHeight;
   } else viewer.scrollTop = 0;
   updateCurrent();
@@ -178,8 +199,12 @@ export function setZoom(z) {
   if (!state.doc) return;
   const p = pages[curPage - 1];
   const frac = p ? (viewer.scrollTop - p.div.offsetTop) / p.div.offsetHeight : 0;
-  state.settings.zoom = z;
-  saveSettings();
+  if (z !== state.settings.zoom) {
+    // Zoom is remembered per book; the last one chosen is also the zoom new books open with.
+    state.settings.zoom = state.defaultZoom = z;
+    saveSettings();
+    saveBook({ zoom: z });
+  }
   scale = z ?? fitScale();
   pages.forEach(sizePage);
   if (p) viewer.scrollTop = p.div.offsetTop + frac * p.div.offsetHeight;
@@ -249,6 +274,29 @@ export async function goToDest(dest) {
   $("#pageNum").value = index + 1;
 }
 
+// Scroll so a rect of page n (PDF space, e.g. a marker) shows a little below the top.
+export async function goToRect(n, rect) {
+  const doc = state.doc, p = pages[n - 1];
+  if (!doc || !p) return;
+  const page = await doc.getPage(n);
+  if (doc !== state.doc) return;
+  const vp = page.getViewport({ scale, rotation: rotationOf(page) });
+  const [, y1] = vp.convertToViewportPoint(rect[0], rect[1]);
+  const [, y2] = vp.convertToViewportPoint(rect[2], rect[3]);
+  const y = Math.min(Math.max(0, Math.min(y1, y2)), p.div.offsetHeight);
+  viewer.scrollTop = p.div.offsetTop + y - Math.min(160, viewer.clientHeight / 4);
+  $("#pageNum").value = n;
+}
+
+// A drawn page: { div, view, rotation } (see "pdftint:pagerender"), or null while it is not.
+// Also null between a zoom or turn and the page's new drawing: the box already has its new size
+// but the text layer still has the old one, so a selection measured on it would land elsewhere.
+export function pageView(n) {
+  const p = pages[n - 1];
+  const fresh = p && p.ver >= 0 && p.view && p.scale === scale && p.turn === state.rotation;
+  return fresh ? { div: p.div, view: p.view, rotation: p.rotation } : null;
+}
+
 // ---- current page and reading position
 
 function updateCurrent() {
@@ -263,14 +311,36 @@ function updateCurrent() {
   if (document.activeElement !== $("#pageNum")) $("#pageNum").value = curPage;
 }
 
+// The page shown (the one a third of the way down the viewer). Worked out now: the scroll's
+// animation frame may not have run yet, or at all in a hidden window (the AI's go_to_page).
+export function currentPage() {
+  updateCurrent();
+  return pages.length ? curPage : 0;
+}
+
+// The current page's canvas, if it is drawn: thumbnails are made from it (no extra render).
+export function currentCanvas() {
+  const p = pages[curPage - 1];
+  const c = p?.div.firstChild;
+  return p && p.ver >= 0 && c instanceof HTMLCanvasElement && c.width > 0 ? c : null;
+}
+
+// Remember where the reader is, now (normally this waits until scrolling stops).
+export function savePosition() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  if (!pages.length || !state.book) return;
+  updateCurrent(); // the scroll's animation frame may not have run yet
+  const p = pages[curPage - 1];
+  const frac = (viewer.scrollTop - p.div.offsetTop) / p.div.offsetHeight;
+  saveBook({ page: curPage, frac, progress: progressFrom(viewer.scrollTop, viewer.scrollHeight - viewer.clientHeight) });
+}
+
 let scrollRaf = 0, saveTimer = 0;
 viewer.addEventListener("scroll", () => {
   if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; updateCurrent(); });
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const p = pages[curPage - 1];
-    if (p) save(state.docKey, { page: curPage, frac: (viewer.scrollTop - p.div.offsetTop) / p.div.offsetHeight });
-  }, 400);
+  saveTimer = setTimeout(() => { savePosition(); flushBook(); }, 400); // stored 400 ms after scrolling stops
 }, { passive: true });
 
 // Fit-to-width follows the viewer's width, which also changes when the colors panel opens beside it.

@@ -15,14 +15,15 @@
   "license": "MIT",
   "type": "module",
   "main": "server.js",
-  "bin": { "pdftint": "server.js" },
+  "bin": { "pdftint": "server.js", "pdftint-mcp": "mcp.js" },
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server.js --app",
     "check": "node scripts/check.js",
     "test": "node --test",
     "build": "node scripts/build.js",
-    "e2e": "node e2e/smoke.js"
+    "e2e": "node e2e/smoke.js",
+    "e2e:mcp": "node e2e/mcp.js"
   },
   "dependencies": {
     "pdfjs-dist": "^6.5.438"

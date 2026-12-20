@@ -35,7 +35,10 @@ Paper-white PDFs cause eye strain at night, while naive color inversion ruins li
 - **Smart color remapping**: Maps black/white to your text/page colors while preserving hues for links, highlights, and charts (recolored in a Web Worker).
 - **12 WCAG-checked themes + custom colors**: Sepia, Soft paper, Dusk, Night, Nord, Solarized, and more, with per-book accent overrides and live contrast warnings.
 - **Instant eye comfort**: GPU-blended Brightness and Warmth sliders adjust the page immediately without re-rendering.
-- **Full reading tools**: Selectable text, chapter outline drawer, page rotation, focus mode, and per-book position memory.
+- **Full reading tools**: Selectable text, chapter outline drawer, page rotation, focus mode, and per-book memory of page, zoom, colors and rotation.
+- **Recent books**: A "Continue reading" card and your recent books with a picture of the page you left; one click reopens a book where you were.
+- **Markers, bookmarks and notes**: Mark text in 4 theme-aware colors, add notes, bookmark pages (`B`), find them all in the Notes tab (`N`), export as Markdown. The PDF is never changed.
+- **AI assistant through MCP** (desktop app): Connect Claude Desktop, Claude Code or another MCP client to ask about the page or your selection, save answers as notes, or read scanned pages. Nothing runs unless you set it up.
 - **Private by design**: Your PDFs stay on your machine — no uploads, no accounts, no telemetry.
 
 ## Install
@@ -59,18 +62,19 @@ node server.js --port=8080 --no-open   # Start the local server on a specific po
 node server.js --help                  # Show all CLI flags and version info
 ```
 
-See [docs/USAGE.md](docs/USAGE.md) for the full controls guide, keyboard shortcuts (`C`, `F`, `R`, `T`, `Home`/`End`), and FAQ.
+See [docs/USAGE.md](docs/USAGE.md) for the full controls guide, keyboard shortcuts (`C`, `F`, `R`, `T`, `N`, `B`, `L`, `Home`/`End`), connecting an AI assistant over MCP, and FAQ.
 
 ## Safety
 
 - **No network uploads**: Files stay inside your browser or local loopback server; original PDFs are never modified.
 - **Loopback only**: `server.js` binds exclusively to `127.0.0.1` with zero third-party runtime dependencies.
-- **Hardened requests**: Rejects foreign `Host`/`Origin` headers (DNS-rebinding defense), blocks `..` traversal and null bytes, and allows `GET`/`HEAD` only.
+- **Hardened requests**: Rejects foreign `Host`/`Origin` headers (DNS-rebinding defense), blocks `..` traversal and null bytes, and allows `GET`/`HEAD` only, except the desktop `/api/` for the AI assistant, which needs a fresh random token at each start.
+- **You choose the AI**: Any MCP client you connect can read your books and notes; nothing is shared until you add pdftint to one.
 - **Details**: Read [docs/SAFETY.md](docs/SAFETY.md) and report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
 ## Uninstall
 
-Delete the unzipped `pdftint-<version>` folder (nothing is installed globally). To clear saved themes and reading positions, clear site data for `mouabbi.github.io` or `127.0.0.1` in your browser.
+Delete the unzipped `pdftint-<version>` folder (nothing is installed globally). To clear saved themes, recent books and notes, clear site data for `mouabbi.github.io` or `127.0.0.1` in your browser. The desktop app also keeps two small files in a per-user `pdftint` folder; see [docs/SAFETY.md](docs/SAFETY.md#uninstall-and-delete-your-data).
 
 ## Contributing & License
 

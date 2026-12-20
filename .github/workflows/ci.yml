@@ -93,7 +93,8 @@ jobs:
           curl -fsS -I http://127.0.0.1:4490/pdfjs/build/pdf.mjs | grep -q "200 OK"
 
   # Opens the sample book in headless Chromium: the page must render and be recolored by the
-  # Night theme, with its text selectable and no errors in the console (e2e/smoke.js).
+  # Night theme, with its text selectable and no errors in the console (e2e/smoke.js). Then every
+  # MCP tool, from mcp.js through the server to the open page (e2e/mcp.js).
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -105,3 +106,4 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - run: npm run e2e:mcp

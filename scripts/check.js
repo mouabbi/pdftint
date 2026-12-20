@@ -24,6 +24,8 @@ function walk(dir, pred, out = []) {
 const jsFiles = [
   path.join(ROOT, "server.js"),
   path.join(ROOT, "find-browser.js"),
+  path.join(ROOT, "datadir.js"),
+  path.join(ROOT, "mcp.js"),
   ...walk(path.join(ROOT, "public"), (n) => n.endsWith(".js")),
   ...walk(path.join(ROOT, "scripts"), (n) => n.endsWith(".js")),
   ...walk(path.join(ROOT, "test"), (n) => n.endsWith(".js")),
