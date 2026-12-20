@@ -4,6 +4,8 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Added
 - **Recent books**: the welcome screen shows a "Continue reading" card for the last book, then
   your recent books as cards (a small picture of the page you were on, title, page X of N,
@@ -150,5 +152,6 @@ First public release.
 - Desktop app: a tiny local Node.js server. On Windows it opens in its own Edge/Chrome window
   (`pdftint.vbs`); elsewhere `node server.js --app` opens a browser tab.
 
-[Unreleased]: https://github.com/mouabbi/pdftint/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mouabbi/pdftint/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mouabbi/pdftint/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/mouabbi/pdftint/releases/tag/v0.1.0
