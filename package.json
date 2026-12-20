@@ -1,6 +1,6 @@
 {
   "name": "pdftint",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Read any PDF in the colors you like: dark mode, sepia or your own theme, with every color in the book remapped to fit.",
   "keywords": ["pdf", "pdf-reader", "dark-mode", "sepia", "theme", "recolor", "eye-strain", "pdfjs"],
   "homepage": "https://mouabbi.github.io/pdftint/",
