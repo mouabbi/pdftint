@@ -107,3 +107,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - run: npm run e2e:mcp
+        env:
+          PDFTINT_E2E_SHOTS: e2e-shots
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: e2e-shots
+          path: e2e-shots/
+          if-no-files-found: ignore
+          retention-days: 7

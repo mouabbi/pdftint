@@ -34,7 +34,7 @@ The desktop app has a small API so an AI assistant can work with the open window
   A program running under your own account gains nothing from this (it can already read your files). **On a computer shared with people you do not trust, do not leave the desktop app running.** The web app has no server and none of this.
 - **Methods**: `POST` and `PUT` are accepted only under `/api/`, and each endpoint takes exactly one method (`405` with `Allow` otherwise).
 - **Bodies**: `Content-Type: application/json` only (`415`), size-capped (`413`: 256 KiB for calls and open requests, 4 MiB for the library copy, 8 MiB for a window's answer, which can carry a page image) and parsed before use (`400`).
-- **Calls to the window**: at most 16 waiting at once (`503`), each answered within 30 s (`504`). They go to the most recently opened pdftint window, which checks every argument again before acting.
+- **Calls to the window**: at most 16 waiting at once (`503`), each answered within 30 s (`504`). They go to the most recently opened pdftint window (with several open, each one says so), which checks every argument again before acting.
 - **Opening a file by path** (`POST /api/open`, or the AI's `open_book`): the path must be absolute and name an existing regular file ending in `.pdf` whose first bytes are `%PDF-`. Windows network paths (`\\host\share`) are refused, so opening a file never makes Windows contact another computer. The file is only read, and served at `/book?v=<n>`, and only while it is still the same file (device and inode) and still starts with `%PDF-`.
 - **One session per data folder**: a second pdftint on another port leaves a live first one's `session.json` alone (MCP keeps talking to the first window) and takes it over only once the first one is gone; it removes `session.json` on exit only if it still names itself. Only the owner writes `library.json`. Starting pdftint with a book while it already runs hands the book to the running app instead.
 
@@ -81,7 +81,7 @@ At most 50 recent books are kept; past that, the least recently opened books wit
 - **macOS and Linux**: the folder is made readable only by you (mode `0700`, also when it already existed with wider permissions), files `0600`.
 - **Windows** has no such modes: files get the permissions of the folder they are in. The default `%APPDATA%\pdftint` is private to your account. If you point `PDFTINT_DATA` elsewhere (another drive, a shared or portable folder), make sure only your account can read that folder.
 
-Browser data belongs to the address: `http://127.0.0.1:4173` and `http://127.0.0.1:4174` have separate libraries.
+Browser data belongs to the address: `http://127.0.0.1:4173` and `http://127.0.0.1:4174` have separate libraries. `library.json` names the port it was written from: on another port, the welcome screen says where the books are, and an empty library never replaces that file.
 
 ## Uninstall and delete your data
 

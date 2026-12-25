@@ -19,7 +19,7 @@ import { showNote } from "./marks.js";
 import { currentSelection } from "./selection.js";
 import { reopen, setPathOpener } from "./library.js";
 import { toast } from "./toast.js";
-import { registerTool, sendMirror, mirrorIdle, openPath, onOpen } from "../bridge.js";
+import { registerTool, sendMirror, mirrorIdle, openPath, onOpen, onWindows, windowCount } from "../bridge.js";
 import { bookTitle } from "../core/library.js";
 import { joinText, onlyKeys, intArg, strArg, pageTextArg, mirrorBooks, mirrorNotes, hashText, MIRROR_MAX_BYTES } from "../core/assistant.js";
 
@@ -171,7 +171,10 @@ function getCurrent(args) {
   onlyKeys(args, []);
   needDoc();
   const b = state.book;
-  return { id: b.id, title: bookTitle(b.name), page: currentPage(), pages: state.doc.numPages, theme: state.settings.theme };
+  const out = { id: b.id, title: bookTitle(b.name), page: currentPage(), pages: state.doc.numPages, theme: state.settings.theme };
+  const n = windowCount();
+  if (n > 1) out.windows = `${n} pdftint windows are open. This is the newest one, the only one these tools work with. If the user means a book in another window, open it with open_book.`;
+  return out;
 }
 
 function getSelection(args) {
@@ -331,11 +334,32 @@ async function syncLibrary(args) {
   return { synced: true };
 }
 
+// ---- several windows open: say which one the AI works with
+//
+// Said once each time a second window appears (not for every new one), after a short wait: a
+// reload or a lost connection can look like two windows for a moment.
+const WINDOWS_WAIT = 1500;
+let windowsTimer = 0, windowsTold = false;
+
+function windowsChanged({ count, newest }) {
+  clearTimeout(windowsTimer);
+  if (count < 2) {
+    windowsTold = false;
+    return;
+  }
+  if (windowsTold) return;
+  windowsTimer = setTimeout(() => {
+    windowsTold = true;
+    toast(`pdftint is open in ${count} windows. If you use an AI assistant, it works with ${newest ? "this one (the newest)" : "the newest one, not this one"}.`, { ms: 10000 });
+  }, WINDOWS_WAIT);
+}
+
 // themeList: the built-in themes (themes.json).
 export function initAssistant({ themes: themeList }) {
   themes = themeList;
 
   onOpen(loadVersion);
+  onWindows(windowsChanged);
   // Recent books opened by path reopen through the server (the welcome screen, open_book).
   setPathOpener(async (book) => !!(await openByPath(book.path)));
 

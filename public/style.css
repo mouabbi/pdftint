@@ -328,6 +328,7 @@ body.has-doc #empty { display: none; }
 .welcome .lead { margin: 0 0 22px; font-size: 16px; color: var(--muted); }
 button.big { height: 42px; padding: 0 24px; font-size: 15px; border-radius: 10px; }
 .welcome .hint { margin: 12px 0 28px; font-size: 13px; color: var(--muted); }
+.welcome .notice { margin: -12px 0 24px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5; }
 .welcome .error { margin: -16px 0 24px; font-size: 14px; font-weight: 600; }
 .welcome .error:empty { display: none; }
 

@@ -308,9 +308,10 @@ test("call round trip: the newest page answers, errors pass through, a closed pa
     const ok = await call("go_to_page", { page: 3 });
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.json, { ok: true, result: { tool: "go_to_page", args: { page: 3 } } });
-    assert.equal(page.events[0].event, "call");
-    assert.match(page.events[0].data.id, /^[0-9a-f-]{36}$/);
-    assert.equal(older.events.length, 0, "only the most recent page gets calls");
+    const got = (p) => p.events.filter((e) => e.event === "call");
+    assert.equal(got(page).length, 1);
+    assert.match(got(page)[0].data.id, /^[0-9a-f-]{36}$/);
+    assert.equal(got(older).length, 0, "only the most recent page gets calls");
 
     assert.deepEqual((await call("boom", {})).json, { ok: false, error: "It broke" });
 
@@ -496,6 +497,65 @@ test("a second server leaves a live owner's session and library alone, and takes
     await sleep(200);
     removeDir(data);
   }
+});
+
+test("on another port: says where the library is, and never replaces it with an empty one", async () => {
+  const data = tempDir("pdftint-port-");
+  const file = path.join(data, "library.json");
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
+  const put = (b, token, body) => request(b, "PUT", "/api/mirror", { headers: auth(token), body: JSON.stringify(body) });
+  const run = async (port, fn) => {
+    const s = startServer(["--no-open", `--port=${port}`], data);
+    try {
+      const b = await s.started;
+      for (let i = 0; i < 40 && session(data)?.pid !== s.child.pid; i++) await sleep(50);
+      const info = await (await fetch(b + "book-info")).json();
+      return await fn(b, info);
+    } finally {
+      const gone = new Promise((resolve) => s.child.on("exit", resolve));
+      s.child.kill();
+      await gone;
+    }
+  };
+  try {
+    // A file from before v0.4 names no port: the default one is assumed.
+    fs.writeFileSync(file, JSON.stringify({ version: 1, books: [{ id: "a", name: "A.pdf" }, { id: "b", name: "B.pdf" }], notes: [] }));
+    await run(4411, async (b, info) => {
+      assert.deepEqual(info.library, { port: 4173, books: 2 });
+      assert.equal((await put(b, info.token, { books: [], notes: [] })).status, 204);
+      assert.equal((await put(b, info.token, { books: [] })).status, 204);
+      assert.equal(read().books.length, 2, "an empty library leaves the real one alone");
+      assert.equal((await put(b, info.token, { books: [{ id: "c", name: "C.pdf" }] })).status, 204);
+      assert.deepEqual([read().books.map((x) => x.id), read().port], [["c"], 4411]);
+      // From now on it is this address's file: emptying the library empties it.
+      assert.equal((await put(b, info.token, { books: [] })).status, 204);
+      assert.deepEqual(read().books, []);
+      await put(b, info.token, { books: [{ id: "c", name: "C.pdf" }] });
+    });
+    await run(4411, async (b, info) => assert.equal(info.library, undefined, "same port: nothing to say"));
+    await run(4412, async (b, info) => assert.deepEqual(info.library, { port: 4411, books: 1 }));
+  } finally {
+    removeDir(data);
+  }
+});
+
+test("several windows: each is told how many, and which one gets the calls", async () => {
+  const told = (p) => p.events.filter((e) => e.event === "windows").map((e) => e.data);
+  const first = fakePage(base, token);
+  await first.ready;
+  await sleep(50);
+  assert.deepEqual(told(first), [], "one window: nothing to say");
+  const second = fakePage(base, token);
+  await second.ready;
+  await second.next("windows");
+  await first.next("windows");
+  assert.deepEqual(told(first).at(-1), { count: 2, newest: false });
+  assert.deepEqual(told(second).at(-1), { count: 2, newest: true });
+  second.close();
+  for (let i = 0; i < 40 && told(first).at(-1).count !== 1; i++) await sleep(50);
+  assert.deepEqual(told(first).at(-1), { count: 1, newest: true });
+  first.close();
+  await sleep(50);
 });
 
 test("launching with a book while pdftint runs opens it in the running app", async () => {

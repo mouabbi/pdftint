@@ -40,7 +40,8 @@ if (args.includes("--version") || args.includes("-v")) {
 const noOpen = args.includes("--no-open");
 const appMode = args.includes("--app");
 const portArg = args.find((a) => a.startsWith("--port="));
-const firstPort = portArg ? Number(portArg.slice(7)) : 4173;
+const DEFAULT_PORT = 4173;
+const firstPort = portArg ? Number(portArg.slice(7)) : DEFAULT_PORT;
 if (!Number.isInteger(firstPort) || firstPort < 1 || firstPort > 65535) {
   console.error("Invalid port (expected integer 1–65535):", portArg?.slice(7));
   process.exit(1);
@@ -236,6 +237,8 @@ function bookInfo(nonce) {
     v: current ? current.v : 0,
     path: current ? current.file : null,
   };
+  // The browser keeps one library per address: tell the page when the saved one is elsewhere.
+  if (elsewhere) info.library = elsewhere;
   if (typeof nonce === "string" && /^[\w-]{8,128}$/.test(nonce)) info.proof = sessionProof(TOKEN, nonce);
   return info;
 }
@@ -384,10 +387,12 @@ function bridge(req, res) {
     if (!res.writableEnded && !res.destroyed) res.write(": ping\n\n");
   }, 30000);
   pages.push(res);
+  if (pages.length > 1) tellWindows();
   req.on("close", () => {
     clearInterval(ping);
     const i = pages.indexOf(res);
     if (i >= 0) pages.splice(i, 1);
+    tellWindows();
     // Don't make MCP wait 30 s for a window that is gone.
     for (const c of calls.values()) if (c.page === res) c.done(503, { ok: false, error: "The pdftint window was closed." });
   });
@@ -395,6 +400,12 @@ function bridge(req, res) {
 
 function sendEvent(res, name, data) {
   res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+// Calls go to the newest window only: with several open, each is told how many there are and
+// whether it is the one the AI assistant works with.
+function tellWindows() {
+  for (const page of pages) sendEvent(page, "windows", { count: pages.length, newest: page === pages.at(-1) });
 }
 
 // POST /api/call {tool, args}: from mcp.js. Hand it to the page and wait for its reply.
@@ -479,12 +490,16 @@ function mirror(req, res, body) {
     books: books ? books.map(mirrorBook) : mirrorState.books,
     notes: notes ? notes.map(mirrorNote) : mirrorState.notes,
   };
-  const text = JSON.stringify({ version: 1, saved: Date.now(), ...mirrorState });
+  const text = JSON.stringify({ version: 1, saved: Date.now(), port: server.address().port, ...mirrorState });
   const reply = (err) => {
     if (err) return json(res, 500, { ok: false, error: "Could not save the library mirror." });
     res.writeHead(204, SEC_HEADERS);
     res.end();
   };
+  // An empty library on this address never replaces the reader's real one, saved from another
+  // address: MCP keeps reading that one, and the next start can still say where it is.
+  if (mirrorState.books.length || mirrorState.notes.length) keepOther = false;
+  if (keepOther) return reply(null);
   // Another pdftint owns the session (MCP talks to it): its window's library is the one on disk.
   // This one's is kept, and written if this server takes the session over later.
   if (!ownSession) {
@@ -492,6 +507,19 @@ function mirror(req, res, body) {
     return reply(null);
   }
   queueMirror(text, reply);
+}
+
+// { port, books } when library.json was last written from another port and holds books, else
+// null. Read once, when this server starts listening. Before v0.4 the file did not name its
+// port: it was nearly always the default one.
+let elsewhere = null;
+let keepOther = false; // library.json is another address's, and this one has had nothing to save yet
+function findLibrary() {
+  const lib = readDataJson(LIBRARY, 5 * MiB);
+  const port = int(lib?.port, 1, 65535) ?? DEFAULT_PORT;
+  const books = Array.isArray(lib?.books) ? lib.books.length : 0;
+  elsewhere = books && port !== server.address().port ? { port, books } : null;
+  keepOther = elsewhere !== null;
 }
 
 let mirrorBacklog = null;
@@ -756,6 +784,7 @@ function listen(port) {
 // Registered once (not per listen() attempt), so failed attempts leave nothing behind.
 server.on("listening", () => {
   server.removeAllListeners("error");
+  findLibrary();
   checkSession();
   setInterval(checkSession, SESSION_RECHECK).unref();
   const url = `http://127.0.0.1:${server.address().port}/`;

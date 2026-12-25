@@ -4,6 +4,13 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 
 ## [Unreleased]
 
+### Added
+- **Your books on another port** (desktop app): when port 4173 is taken and pdftint starts on
+  another one, the welcome screen says where your books are saved, instead of just looking empty.
+  An empty library also no longer replaces the copy your AI assistant reads.
+- **Two windows open** (desktop app): a short message says which window an AI assistant works
+  with (the newest one), and the AI is told too.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

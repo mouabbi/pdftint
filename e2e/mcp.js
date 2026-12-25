@@ -50,8 +50,8 @@ function writeScannedPdf(file) {
   fs.writeFileSync(file, out, "latin1");
 }
 
-function startServer(data) {
-  const server = spawn(process.execPath, ["server.js", BOOK, "--no-open", `--port=${PORT}`], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: data } });
+function startServer(data, args = [BOOK], port = PORT) {
+  const server = spawn(process.execPath, ["server.js", ...args, "--no-open", `--port=${port}`], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: data } });
   const base = new Promise((resolve, reject) => {
     let out = "";
     server.stdout.on("data", (b) => {
@@ -150,6 +150,14 @@ async function until(fn, what, ms = 10000) {
   }
 }
 
+// Screenshots for a person to look at, only when PDFTINT_E2E_SHOTS names a folder (CI keeps them).
+const SHOTS = process.env.PDFTINT_E2E_SHOTS;
+async function shot(page, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, name + ".png") });
+}
+
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "pdftint-e2e-mcp-"));
 const scanned = path.join(data, "Scanned book.pdf");
 writeScannedPdf(scanned);
@@ -164,7 +172,7 @@ const browser = await chromium.launch({
   args: ["--host-resolver-rules=MAP pdftint.test 127.0.0.1"],
 });
 const { server, base } = startServer(data);
-let mcp = null, web = null;
+let mcp = null, web = null, moved = null;
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -299,6 +307,20 @@ try {
   check(bad.isError && /at most|from 1 to/.test(mcp.textOf(bad)), "go_to_page past the end is refused", bad);
   step("bad arguments come back as tool errors");
 
+  // A second window on the same app: both say so, and the newest gets the calls.
+  const two = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  two.setDefaultTimeout(TIMEOUT);
+  two.on("pageerror", (e) => errors.push("second window: " + e.message));
+  await two.goto(await base);
+  await two.locator("#toast.show", { hasText: "open in 2 windows" }).waitFor();
+  check(/this one \(the newest\)/.test(await two.locator("#toast").textContent()), "the newest window says it is the one");
+  await page.locator("#toast.show", { hasText: "not this one" }).waitFor();
+  check(/2 pdftint windows/.test(mcp.jsonOf(await mcp.call("get_current")).windows), "get_current tells about the windows");
+  await shot(two, "two-windows");
+  await two.close();
+  await until(async () => mcp.jsonOf(await mcp.call("get_current")).windows === undefined, "one window again");
+  step("two windows: both say which one the AI works with");
+
   await page.waitForTimeout(300); // let late work report errors
   if (errors.length) throw new Error("errors in the page:\n" + errors.join("\n"));
   step("no console errors in the desktop page");
@@ -312,6 +334,26 @@ try {
   const mirrored = () => JSON.parse(fs.readFileSync(path.join(data, "library.json"), "utf8")).books.find((b) => b.id === cur.id)?.page;
   await until(() => mirrored() === 3, "page 3 in library.json after the window closed", 3000);
   step("closing the window copies its last page turn to library.json");
+
+  // ---- the app on another port: the browser keeps a library per address, so this one is empty.
+  // It says where the books are, and leaves the copy MCP reads alone.
+  const gone = new Promise((resolve) => server.on("exit", resolve));
+  server.kill();
+  await gone;
+  const saved = fs.readFileSync(path.join(data, "library.json"), "utf8");
+  moved = startServer(data, [], PORT + 5);
+  const other = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  other.setDefaultTimeout(TIMEOUT);
+  await other.goto(await moved.base);
+  await other.locator("#elsewhere", { hasText: `saved for port ${PORT}` }).waitFor();
+  await shot(other, "other-port");
+  await other.waitForTimeout(800);
+  check(fs.readFileSync(path.join(data, "library.json"), "utf8") === saved, "the empty library replaced the real copy");
+  await other.locator("#file").setInputFiles(BOOK);
+  await other.locator(".page canvas").first().waitFor();
+  check(!(await other.locator("#elsewhere").isVisible()), "the message leaves with the welcome screen");
+  await other.close();
+  step("another port: the welcome screen says where the books are saved");
 
   // ---- the plain web version: no server, so no bridge and no request for it.
   web = await startStatic();
@@ -334,6 +376,7 @@ try {
   mcp?.close();
   await browser.close();
   server.kill();
+  moved?.server.kill();
   web?.close();
   // Windows may hold the files for a moment after the processes end.
   await new Promise((r) => setTimeout(r, 300));
