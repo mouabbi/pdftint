@@ -318,7 +318,11 @@ try {
   check(/2 pdftint windows/.test(mcp.jsonOf(await mcp.call("get_current")).windows), "get_current tells about the windows");
   await shot(two, "two-windows");
   await two.close();
-  await until(async () => mcp.jsonOf(await mcp.call("get_current")).windows === undefined, "one window again");
+  // A call may still reach the window that is closing (an error, as it should be): ask again.
+  await until(async () => {
+    const r = await mcp.request("tools/call", { name: "get_current", arguments: {} });
+    return !r.isError && mcp.jsonOf(r).windows === undefined;
+  }, "one window again");
   step("two windows: both say which one the AI works with");
 
   await page.waitForTimeout(300); // let late work report errors
