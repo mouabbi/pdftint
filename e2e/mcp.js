@@ -243,14 +243,13 @@ try {
   await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
   await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
   check((await noteOf(mark.id)) === "First words", "Undo puts the note back");
-  // Undo after a newer change, with the book closed: the newer words stay.
+  // Undo after a newer change, with another book open: the newer words stay.
   await mcp.call("update_note", { id: mark.id, note: "Third words" });
+  await mcp.call("open_book", { path: scanned });
   await page.evaluate(async (id) => {
     const db = await import("./store/db.js");
-    document.querySelector("#libraryBtn").click();
     await db.update("notes", id, (n) => n && { ...n, note: "Newer words", updated: n.updated + 1 });
   }, mark.id);
-  await page.waitForFunction(() => !document.body.classList.contains("has-doc"));
   await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
   await page.locator("#toast.show", { hasText: "changed or deleted since" }).waitFor();
   const stored = await page.evaluate(async (id) => (await (await import("./store/db.js")).get("notes", id)).note, mark.id);
