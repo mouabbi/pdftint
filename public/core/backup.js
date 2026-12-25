@@ -68,9 +68,10 @@ function newest(list, key, time) {
 }
 
 // What to write to bring a backup back, given what is here: { books, notes, pagetext, left }.
-// Only `max` books are remembered (core/library.js toEvict), so new ones without notes take the
-// free places, the most recent first, and never push out a book that is here. left: how many
-// did not fit.
+// Only `max` books are remembered, except that books with notes are never forgotten
+// (core/library.js toEvict). So restored books take the free places, those with notes first,
+// then the most recent. Past `max`, a book with notes is added only when every book here has
+// notes too: otherwise it would push one of them out later. left: how many did not fit.
 export function planRestore(backup, here, max = MAX_BOOKS) {
   const ours = new Map(here.books.map((b) => [b.id, b]));
   const ourNotes = new Map(here.notes.map((n) => [n.id, n]));
@@ -78,16 +79,18 @@ export function planRestore(backup, here, max = MAX_BOOKS) {
 
   const notes = [...newest(backup.notes, (n) => n.id, (n) => n.updated).values()]
     .filter((n) => !ourNotes.has(n.id) || n.updated > (ourNotes.get(n.id).updated || 0));
-  const noted = new Set([...here.notes, ...backup.notes].map((n) => n.book));
+  const noted = new Set([...here.notes, ...notes].map((n) => n.book));
+  const allNoted = here.books.every((b) => noted.has(b.id));
 
   const books = [];
   let room = Math.max(0, max - ours.size), left = 0;
-  for (const b of byRecent(newest(backup.books, (x) => x.id, (x) => x.opened).values())) {
+  const recent = byRecent(newest(backup.books, (x) => x.id, (x) => x.opened).values());
+  for (const b of [...recent.filter((x) => noted.has(x.id)), ...recent.filter((x) => !noted.has(x.id))]) {
     const old = ours.get(b.id);
     if (old) {
       // The place read last wins; a path known here is kept.
       if (b.opened > (old.opened || 0)) books.push(old.path ? { ...b, path: old.path } : b);
-    } else if (room > 0 || noted.has(b.id)) {
+    } else if (room > 0 || (allNoted && noted.has(b.id))) {
       books.push(b);
       room--;
     } else left++;
@@ -107,7 +110,7 @@ export function restoredText({ books, notes, pagetext, left }) {
   if (notes.length) parts.push(count(notes.length, "note or marker", "notes and markers"));
   if (pagetext.length) parts.push(`the text of ${count(pagetext.length, "scanned page", "scanned pages")}`);
   const done = parts.length ? `Restored ${parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0]}.` : "Everything in this backup is already here.";
-  return left ? `${done} ${count(left, "older book", "older books")} did not fit in the list.` : done;
+  return left ? `${done} ${count(left, "book", "books")} did not fit in the list.` : done;
 }
 
 export const backupName = (date) => `pdftint-backup-${date}.json`;

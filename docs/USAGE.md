@@ -40,7 +40,7 @@ on, markers, bookmarks, notes, text saved from scanned pages, and your colors. Y
 **Restore a backup** adds the books and notes of such a file, for example on a new computer or in
 another browser. It never deletes anything. Where both have the same book or note, the newer one
 stays. Your colors come back only in a browser where you have not changed them yet. The list keeps 50
-books, so restored ones fill the free places. Click a restored book and pick its PDF again once.
+books, so restored ones fill the free places, books with notes first. Click a restored book and pick its PDF again once.
 
 The file is not encrypted: keep it somewhere private.
 

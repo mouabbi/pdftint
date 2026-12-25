@@ -75,7 +75,7 @@ The browser is the single source of truth, in the web app and the desktop app al
 - **Writes are lazy**: the reading position is stored 400 ms after scrolling stops, other book changes 300 ms after the change, a note 500 ms after typing stops, and everything at once when the window is hidden or closed. The book record is read once when the book opens.
 - **Thumbnails** are made from the canvas already drawn for the current page (WebP, 160 px wide, about 4 KB), at most every 30 s and when the book closes.
 - **Markers** are stored as rectangles in PDF space (`core/geometry.js`), so they survive zoom and rotation, and are drawn as a `.marks` layer between the canvas and the text layer.
-- **Backup** (`core/backup.js`, `ui/backup.js`): one JSON file (`{ app, format, saved, settings, books, notes, pagetext }`). A restore only adds or takes the newer record, and new books fill only the free places of the list. A change to the stored records needs a look at `format`.
+- **Backup** (`core/backup.js`, `ui/backup.js`): one JSON file (`{ app, format, saved, settings, books, notes, pagetext }`). A restore only adds or takes the newer record, and new books never push out one that is here. A change to the stored records needs a look at `format`.
 - Window events: `pdftint:bookopen`, `pdftint:bookclose`, `pdftint:library` and `pdftint:notes`.
 
 ## Desktop app and AI assistant

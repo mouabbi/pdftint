@@ -43,8 +43,8 @@ their colors follow the theme.
 Built: `mcp.js`, a zero-dependency MCP server over stdio. Offline tools read a copy of the library
 the app keeps in `library.json`; live tools go through the desktop server's token-protected
 `/api/` to the open window. Tools: `list_books`, `list_notes`, `get_current`, `get_page_text`,
-`get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`, `add_note`,
-`set_theme`. Setup is in [USAGE.md](USAGE.md#ai-assistant-mcp), the trust model in
+`search_book`, `get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`,
+`add_note`, `add_marker`, `update_note`, `set_theme`. Setup is in [USAGE.md](USAGE.md#ai-assistant-mcp), the trust model in
 [SAFETY.md](SAFETY.md#ai-assistants-mcp).
 
 What it is for (examples of what to ask an MCP client):
@@ -56,8 +56,7 @@ What it is for (examples of what to ask an MCP client):
   Markdown file, a Notion page or a spreadsheet.
 - **Plan reading time in another app**: pages left from `list_books`, plus a calendar or task
   app connected to the same AI client: "plan 30 minutes a day until I finish".
-- **Jump to a topic**: `get_page_text` over the book's pages to find where it discusses
-  something, then `go_to_page`.
+- **Jump to a topic**: `search_book` finds where the book discusses something, then `go_to_page`.
 - **Read scanned pages**: `get_page_image`, then `save_page_text`, so later questions use the text.
 
 Built since (0.4.0):

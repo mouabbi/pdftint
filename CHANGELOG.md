@@ -8,15 +8,17 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 
 Keep your library safe, and an AI assistant that finds its way in your books.
 
-**Not tested by hand:** this version passed the automatic tests on Windows, macOS and Linux, and browser
-tests in Chromium with small sample PDFs. Nobody has tried it yet with a real AI client, a long book,
-or in Firefox and Safari. Your library keeps its format: nothing is converted.
+**Not tested by hand:** this version passed the automatic tests on Windows, macOS and Linux, and
+browser tests in Chromium with small sample PDFs. Nobody has tried yet: a real AI client, a long
+book, a real scanned book, the Windows desktop app itself, backup and restore with a real library,
+or Firefox and Safari. Your library keeps its format: nothing is converted.
 
 ### Added
 - **Backup and restore in one file**: *Back up* on the welcome screen saves your books, places,
   markers, notes, saved page text and colors in one file. *Restore a backup* adds them on another
   browser, computer or port. It never deletes anything: where both have the same book or note, the
-  newer one stays. The PDFs are not in the file.
+  newer one stays, and restored books never push out a book already in your list of 50. The PDFs are
+  not in the file.
 - **Your books on another port** (desktop app): when port 4173 is taken and pdftint starts on
   another one, the welcome screen says where your books are saved, instead of just looking empty.
   An empty library also no longer replaces the copy your AI assistant reads.

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeBackup, readBackup, planRestore, restoredText, FORMAT } from "../public/core/backup.js";
-import { sanitizeRecord } from "../public/core/library.js";
+import { sanitizeRecord, toEvict } from "../public/core/library.js";
 
 const book = (id, opened, more = {}) => sanitizeRecord({ id, name: id + ".pdf", pages: 10, page: 3, opened, ...more });
 const note = (id, b, updated, text = "n") => ({ id, book: b, kind: "bookmark", page: 1, color: 0, rects: [], text: "", note: text, created: 1, updated });
@@ -47,14 +47,30 @@ test("where both have it, the newer one stays; nothing is ever deleted", () => {
   assert.equal(planRestore({ ...file, books: [book("a", 500)] }, here).books[0].path, "/here.pdf", "the file's place here is kept");
 });
 
-test("restored books take the free places only: no book here is pushed out", () => {
+test("restored books take the free places only: no book here is pushed out, now or later", () => {
   const here = { books: [book("h1", 1), book("h2", 2)], notes: [], pagetext: [] };
-  const file = { books: [book("f1", 10), book("f2", 20), book("f3", 30), book("noted", 5)], notes: [note("n", "noted", 1)], pagetext: [scan("f1", 1, "t"), scan("f3", 1, "t")], settings: null };
+  const file = { books: [book("f1", 10), book("f2", 20), book("n1", 5), book("n2", 4)], notes: [note("n", "n1", 1), note("m", "n2", 1)], pagetext: [scan("f1", 1, "t"), scan("n1", 1, "t")], settings: null };
   const plan = planRestore(file, here, 3);
-  assert.deepEqual(plan.books.map((b) => b.id), ["f3", "noted"], "the most recent one, and the one with notes");
-  assert.equal(plan.left, 2);
-  assert.deepEqual(plan.pagetext.map((t) => t.book), ["f3"], "no text for a book that is not in the list");
-  assert.equal(restoredText(plan), "Restored 2 books, 1 note or marker and the text of 1 scanned page. 2 older books did not fit in the list.");
+  assert.deepEqual(plan.books.map((b) => b.id), ["n1"], "one place: a book with notes comes first");
+  assert.deepEqual([plan.left, plan.notes.length], [3, 2], "notes come back even when their book does not fit");
+  assert.deepEqual(plan.pagetext.map((t) => t.book), ["n1"], "no text for a book that is not in the list");
+  assert.equal(restoredText(plan), "Restored 1 book, 2 notes and markers and the text of 1 scanned page. 3 books did not fit in the list.");
+  // The rule that forgets books must find nothing to forget, whatever is free and has notes.
+  for (let max = 1; max <= 8; max++) {
+    for (const ours of [[], ["h1"], ["h1", "h2"]]) {
+      const h = { ...here, notes: ours.map((id) => note("o" + id, id, 1)) };
+      const p = planRestore(file, h, max);
+      const noted = [...h.notes, ...p.notes].map((n) => n.book);
+      const before = toEvict(h.books, noted, max);
+      assert.deepEqual(toEvict([...h.books, ...p.books], noted, max), before, `max ${max}, ${ours.length} with notes`);
+    }
+  }
+});
+
+test("a big library with notes comes back whole in an empty browser", () => {
+  const books = Array.from({ length: 9 }, (_, i) => book("b" + i, i + 1));
+  const plan = planRestore({ books, notes: books.slice(0, 7).map((b) => note("n" + b.id, b.id, 1)), pagetext: [], settings: null }, NOTHING, 5);
+  assert.deepEqual([plan.books.length, plan.left], [7, 2], "every book with notes, even past the limit");
 });
 
 test("the same record twice in a file: the newest is used", () => {
