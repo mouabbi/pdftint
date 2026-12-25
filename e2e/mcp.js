@@ -195,7 +195,7 @@ try {
   mcp.notify("notifications/initialized");
   const { tools } = await mcp.request("tools/list", {});
   const names = tools.map((t) => t.name).sort();
-  const want = ["add_note", "get_current", "get_page_image", "get_page_text", "get_selection", "go_to_page", "list_books", "list_notes", "open_book", "save_page_text", "set_theme"];
+  const want = ["add_marker", "add_note", "get_current", "get_page_image", "get_page_text", "get_selection", "go_to_page", "list_books", "list_notes", "open_book", "save_page_text", "search_book", "set_theme", "update_note"];
   check(JSON.stringify(names) === JSON.stringify(want), "tools/list", names);
   step("mcp.js lists " + names.length + " tools");
 
@@ -218,6 +218,34 @@ try {
   const books = mcp.jsonOf(await mcp.call("list_books"));
   check(books.books[0]?.id === cur.id && books.books[0]?.notes === 1, "list_books", books);
   step("list_notes and list_books read the mirrored library, right after a change");
+
+  // Search: every page has "page", in any case; one page at a time with limit and next.
+  const hits = mcp.jsonOf(await mcp.call("search_book", { query: "PAGE" }));
+  check(hits.pages.length === 3 && hits.next === undefined && hits.searched.to === 3 && /Page 1: black body text/.test(hits.pages[0].passages.join()), "search_book", hits);
+  const one = mcp.jsonOf(await mcp.call("search_book", { query: "page", limit: 1 }));
+  check(one.pages.length === 1 && one.next === 2, "search_book stops at its limit and says where to go on", one);
+  const none = mcp.jsonOf(await mcp.call("search_book", { query: "zebra crossing" }));
+  check(none.pages.length === 0 && none.searched.to === 3, "search_book without a match", none);
+  step("search_book finds words, page by page");
+
+  // A marker of its own, then its note changed by the AI and put back by the reader.
+  const mark = mcp.jsonOf(await mcp.call("add_marker", { page: 1, quote: "white page", note: "First words", color: 1 }));
+  check(mark.kind === "marker", "add_marker", mark);
+  await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
+  const miss = await mcp.request("tools/call", { name: "add_marker", arguments: { page: 1, quote: "not in this book" } });
+  check(miss.isError && /not on page 1/.test(mcp.textOf(miss)), "add_marker without a match is refused", miss);
+  const changed = mcp.jsonOf(await mcp.call("update_note", { id: mark.id, note: "Second words", color: 3 }));
+  check(changed.previous.note === "First words" && changed.previous.color === 1, "update_note gives the old text back", changed);
+  await page.locator(".page").first().locator(".marks .mark.c3").waitFor();
+  const noteOf = async (id) => mcp.jsonOf(await mcp.call("list_notes")).notes.find((n) => n.id === id)?.note;
+  check((await noteOf(mark.id)) === "Second words", "update_note is saved");
+  await shot(page, "note-changed");
+  await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
+  await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
+  check((await noteOf(mark.id)) === "First words", "Undo puts the note back");
+  const lost = await mcp.request("tools/call", { name: "update_note", arguments: { id: "nope", note: "x" } });
+  check(lost.isError && /No such note/.test(mcp.textOf(lost)), "update_note on an unknown id", lost);
+  step("add_marker and update_note, with Undo in the window");
 
   const went = mcp.jsonOf(await mcp.call("go_to_page", { page: 2 }));
   check(went.page === 2 && went.pages === 3, "go_to_page", went);
@@ -272,6 +300,16 @@ try {
   const ocr = mcp.textOf(await mcp.call("get_page_text", { page: 1 }));
   check(ocr.includes("text saved from a scanned page") && ocr.includes("Text the AI read from the scan."), "get_page_text after save_page_text", ocr);
   step("save_page_text: the saved text is returned for the scanned page");
+
+  // The saved text is searched, and a quote from it is kept in the page's bookmark.
+  const inScan = mcp.jsonOf(await mcp.call("search_book", { query: "the scan" }));
+  check(inScan.pages.length === 1 && inScan.pages[0].source === "ocr" && inScan.withoutText === 1, "search_book in saved text", inScan);
+  const kept = mcp.jsonOf(await mcp.call("add_marker", { page: 1, quote: "the AI read", note: "From a scan" }));
+  check(kept.kind === "bookmark" && /scan/.test(kept.hint), "a quote on a scanned page", kept);
+  check((await noteOf(kept.id)) === "“the AI read”\nFrom a scan", "the bookmark holds the quote", await noteOf(kept.id));
+  const unread = await mcp.request("tools/call", { name: "add_marker", arguments: { page: 2, quote: "anything" } });
+  check(unread.isError && /get_page_image/.test(mcp.textOf(unread)), "a scan nobody read yet", unread);
+  step("saved scan text: search_book finds it, add_marker keeps a quote from it");
 
   await page.locator(".scan-hint button").click();
   check((await page.locator(".scan-hint").count()) === 0, "the hint can be dismissed");

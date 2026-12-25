@@ -8,6 +8,13 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 - **Your books on another port** (desktop app): when port 4173 is taken and pdftint starts on
   another one, the welcome screen says where your books are saved, instead of just looking empty.
   An empty library also no longer replaces the copy your AI assistant reads.
+- **AI assistant: search the book** (`search_book`): the AI finds words or a topic in the open
+  book without reading it page by page, also in the text it saved from scanned pages.
+- **AI assistant: highlight and change notes** (`add_marker`, `update_note`): it can mark a
+  passage, and change a note's text or color when you ask. **Undo** shows in the window for 20
+  seconds. It still cannot delete a note or a book.
+- **Quotes on scanned pages**: a scan has no text to color, so a quote the AI takes from it is
+  kept in the page's bookmark.
 - **Two windows open** (desktop app): a short message says which window an AI assistant works
   with (the newest one), and the AI is told too.
 

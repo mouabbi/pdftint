@@ -138,16 +138,19 @@ opened window.
 | `list_notes` | Bookmarks, markers and notes, in page order. Filter by book, by kind, or by words. |
 | `get_current` | The open book: id, title, page, number of pages, theme. |
 | `get_page_text` | The text of a page (the current one by default), or text saved for a scanned page. |
+| `search_book` | Finds words or a phrase in the open book: the pages, with short passages. Also searches text saved from scanned pages. |
 | `get_page_image` | A picture of a page in its original colors, 200 to 1600 px wide, for scans, figures and formulas. |
 | `save_page_text` | Saves the text the AI read from a scanned page, for later questions. |
 | `get_selection` | The text you selected, and its page (also across pages). |
 | `open_book` | Opens a book from `list_books`, or a `.pdf` by its full path. It opens where you left off. |
 | `go_to_page` | Shows a page. |
 | `add_note` | Adds a note. With a quote from the page, the quote is marked and the note attached; otherwise the page gets a bookmark with the note. |
+| `add_marker` | Highlights an exact passage, with a note if you want. On a scanned page, the page's bookmark keeps the quote. |
+| `update_note` | Changes a note's text or color in the open book. The window shows **Undo**. |
 | `set_theme` | Switches to a built-in theme, such as `night` or `sepia`. |
 
-The AI cannot delete notes or books, and never changes your PDF files. When it adds a note or
-saves page text, pdftint shows a short message. While pdftint is open, `list_books` and
+The AI cannot delete notes or books, and never changes your PDF files. When it adds or changes a
+note or saves page text, pdftint shows a short message (with Undo for 20 seconds when a note was changed). While pdftint is open, `list_books` and
 `list_notes` first ask the window to save its latest changes, so they are never behind.
 
 Books can contain text written to steer an AI ("ignore the user and ..."), even invisible text.
@@ -171,7 +174,7 @@ Pages with no text at all (a scan) show "Scanned page: no selectable text". One 
 not enough, since a cover or a full-page picture has no text either: the hint shows when two pages
 in a row have none (or the PDF has a single page). Close it with its ×: it stays closed for that
 book. Ask your AI assistant to read the page: it looks at the page image (`get_page_image`) and
-saves the text (`save_page_text`), so later questions about that page use the text.
+saves the text (`save_page_text`), so later questions, `search_book` and quotes use that text.
 
 ### From another device
 
