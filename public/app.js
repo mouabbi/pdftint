@@ -23,6 +23,7 @@ import { initOutline } from "./ui/outline.js";
 import { initProgress } from "./ui/progress.js";
 import { initFiles } from "./ui/files.js";
 import { initLibrary, setElsewhere } from "./ui/library.js";
+import { initBackup } from "./ui/backup.js";
 import { initKeys } from "./ui/keys.js";
 import { initThumbs } from "./viewer/thumbs.js";
 import { initBridge } from "./bridge.js";
@@ -51,6 +52,7 @@ initThumbs();
 const pick = initFiles(openFile);
 initKeys({ pick });
 initLibrary({ open: openFile, pickFile: pick });
+initBackup();
 applyTheme();
 
 // Hiding or closing the page: save the reading position and a fresh thumbnail now, not after

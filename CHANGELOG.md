@@ -5,6 +5,10 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 ## [Unreleased]
 
 ### Added
+- **Backup and restore in one file**: *Back up* on the welcome screen saves your books, places,
+  markers, notes, saved page text and colors in one file. *Restore a backup* adds them on another
+  browser, computer or port. It never deletes anything: where both have the same book or note, the
+  newer one stays. The PDFs are not in the file.
 - **Your books on another port** (desktop app): when port 4173 is taken and pdftint starts on
   another one, the welcome screen says where your books are saved, instead of just looking empty.
   An empty library also no longer replaces the copy your AI assistant reads.

@@ -68,3 +68,10 @@ test("books: removing or evicting a book drops its thumbnail, handle and page te
   assert.deepEqual(await count("old"), { ...none, notes: 0 });
   assert.equal((await count("rm")).books, 1, "a book with notes is kept");
 });
+
+test("db fallback: putMany adds and replaces", async () => {
+  await db.put("notes", { id: "p1", book: "b", note: "old" });
+  assert.equal(await db.putMany("notes", [{ id: "p1", book: "b", note: "new" }, { id: "p2", book: "b", note: "two" }]), true);
+  assert.deepEqual((await db.byIndex("notes", "book", "b")).filter((n) => /^p/.test(n.id)).map((n) => n.note).sort(), ["new", "two"]);
+  assert.equal(await db.putMany("notes", []), true);
+});

@@ -84,6 +84,8 @@ At most 50 recent books are kept; past that, the least recently opened books wit
 
 Browser data belongs to the address: `http://127.0.0.1:4173` and `http://127.0.0.1:4174` have separate libraries. `library.json` names the port it was written from: on another port, the welcome screen says where the books are, and an empty library never replaces that file.
 
+**Backup file** (*Back up* on the welcome screen): one JSON file with your books (titles, places, and file paths in the desktop app), markers, notes, text saved from scanned pages and color settings. It is made in the browser and saved where your browser saves downloads; it is not encrypted, so keep it somewhere private. It does not hold your PDFs. *Restore a backup* cleans every record like stored ones, only adds, and never deletes.
+
 ## Uninstall and delete your data
 
 - **Web app**: clear site data for `https://mouabbi.github.io` in your browser settings.

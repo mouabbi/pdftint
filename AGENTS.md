@@ -19,7 +19,7 @@ node mcp.js        # The MCP server (stdio), started by an AI client, not by han
 - `server.js`, `find-browser.js`: Local zero-dependency HTTP server (`127.0.0.1`), its token-protected `/api/` for the MCP bridge, and the cross-platform browser launcher.
 - `mcp.js`: Zero-dependency MCP server over stdio. Offline tools read `library.json`; live tools go through `POST /api/call` to the open window.
 - `datadir.js`: The per-user data folder (`PDFTINT_DATA`, else the OS config folder): `session.json`, `library.json`, atomic writes.
-- `public/core/`: Pure logic and validation: color math (`color.js`, `palette.js`, `recolor.js`, `detect.js`), library records (`library.js`), page geometry (`geometry.js`), notes and Markdown export (`notes.js`), finding words in a page (`search.js`), AI tool arguments and the mirror snapshot (`assistant.js`). Zero DOM access.
+- `public/core/`: Pure logic and validation: color math (`color.js`, `palette.js`, `recolor.js`, `detect.js`), library records (`library.js`), page geometry (`geometry.js`), notes and Markdown export (`notes.js`), finding words in a page (`search.js`), the backup file (`backup.js`), AI tool arguments and the mirror snapshot (`assistant.js`). Zero DOM access.
 - `public/store/`: IndexedDB (`db.js`, with an in-memory fallback) and the library of recent books, thumbnails and file handles (`books.js`).
 - `public/book.js`: Opening and closing books (the API the welcome screen and the bridge use).
 - `public/bridge.js`: Page side of the desktop `/api/`: tool calls, library mirror, open by path. A no-op on the web.

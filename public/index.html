@@ -112,6 +112,12 @@
             <ul id="recent" class="books" aria-labelledby="recentHead"></ul>
             <p id="libraryHint" class="sr-only">Arrow keys move between books. Delete removes a book from this list; the file stays on your device.</p>
           </section>
+          <!-- Everything pdftint remembers, in one file (ui/backup.js). -->
+          <p class="backup">
+            <button id="backUp" class="link" type="button" title="Save your books, notes and colors in one file" hidden>Back up</button>
+            <button id="restore" class="link" type="button" title="Add the books and notes of a backup file. Nothing here is deleted.">Restore a backup</button>
+            <input id="backupFile" type="file" accept=".json,application/json" aria-label="Backup file" hidden>
+          </p>
           <dl class="keys">
             <div><dt><kbd>Ctrl</kbd> <kbd>O</kbd></dt><dd>Open</dd></div>
             <div><dt><kbd>L</kbd></dt><dd>Your books</dd></div>
