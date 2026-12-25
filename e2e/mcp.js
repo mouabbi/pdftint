@@ -449,7 +449,7 @@ try {
   await fresh.locator("#openError", { hasText: "not a pdftint backup" }).waitFor();
   await fresh.locator("#backupFile").setInputFiles(backup);
   await fresh.locator("#toast.show", { hasText: "Restored 2 books and 1 note" }).waitFor();
-  check((await fresh.locator(".book").count()) === 2, "both books are on the welcome screen");
+  await until(async () => (await fresh.locator(".book").count()) === 2, "both books are on the welcome screen");
   const got = await fresh.evaluate(async () => ({
     note: (await (await import("./store/db.js")).get("notes", "e2e-note"))?.note,
     bg: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(),
