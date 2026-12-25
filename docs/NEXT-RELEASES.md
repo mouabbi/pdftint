@@ -6,7 +6,8 @@ The rule: keep pdftint simple. Every tool stays hidden until you need it: no new
 default, and no more than one new toolbar button per release. Each piece keeps the invariants in
 [AGENTS.md](../AGENTS.md).
 
-Version 0.2.0 (the reader features under `[Unreleased]` in the changelog) ships first.
+Everything planned for 0.3 and 0.4 is built, with backup and restore in one file (0.4.0). What is left
+is under [Later, maybe](#later-maybe).
 
 ## v0.3: Your reading, remembered and marked (built)
 
@@ -24,11 +25,10 @@ Built:
 - Books are identified by the pdf.js fingerprint; positions saved by older versions move over.
 - Zoom is saved per book. Images and handles live in IndexedDB.
 
-Left to do:
-- **Saved data belongs to the address**: if port 4173 is busy and the app starts on 4174, the
-  list looks empty. Show at least a hint ("Your books are saved for 127.0.0.1:4173"), or have the
-  server reuse the first port's window.
-- A way back to the welcome screen while a book is open (`closeBook()` exists, nothing calls it).
+Built since:
+- A way back to the welcome screen while a book is open: the **Library** button and `L` (0.3.0).
+- **Saved data belongs to the address**: when the app starts on another port, the welcome screen
+  says where the books are saved, and an empty library no longer replaces `library.json` (0.4.0).
 
 ### Color markers and notes
 
@@ -36,15 +36,15 @@ Built: the selection bar with 4 colors, notes on markers, bookmarks (`B`), the N
 with search, Markdown export. Markers are stored in PDF space and survive zoom and rotation;
 their colors follow the theme.
 
-## v0.4: AI assistant and MCP (built in v0.3)
+## AI assistant and MCP (built in v0.3 and v0.4)
 
 ### MCP server
 
 Built: `mcp.js`, a zero-dependency MCP server over stdio. Offline tools read a copy of the library
 the app keeps in `library.json`; live tools go through the desktop server's token-protected
 `/api/` to the open window. Tools: `list_books`, `list_notes`, `get_current`, `get_page_text`,
-`get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`, `add_note`,
-`set_theme`. Setup is in [USAGE.md](USAGE.md#ai-assistant-mcp), the trust model in
+`search_book`, `get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`,
+`add_note`, `add_marker`, `update_note`, `set_theme`. Setup is in [USAGE.md](USAGE.md#ai-assistant-mcp), the trust model in
 [SAFETY.md](SAFETY.md#ai-assistants-mcp).
 
 What it is for (examples of what to ask an MCP client):
@@ -56,16 +56,15 @@ What it is for (examples of what to ask an MCP client):
   Markdown file, a Notion page or a spreadsheet.
 - **Plan reading time in another app**: pages left from `list_books`, plus a calendar or task
   app connected to the same AI client: "plan 30 minutes a day until I finish".
-- **Jump to a topic**: `get_page_text` over the book's pages to find where it discusses
-  something, then `go_to_page`.
+- **Jump to a topic**: `search_book` finds where the book discusses something, then `go_to_page`.
 - **Read scanned pages**: `get_page_image`, then `save_page_text`, so later questions use the text.
 
-Left to do:
-- `add_marker` and `update_note` as their own tools (today `add_note` marks a quote or adds a
-  bookmark, and the AI cannot edit or delete notes).
-- Use saved OCR text in more places: marking a quote on a scanned page, and searching it.
-- A `search_book` tool, so "jump to a topic" does not need to read pages one by one.
-- Say something when two windows are open: live calls go to the newest one.
+Built since (0.4.0):
+- `search_book`, `add_marker` and `update_note`. The AI can change a note, but not delete one: that
+  stays with the reader.
+- Saved OCR text is searched, and quotes from it are kept in the page's bookmark (a scan has no text
+  position to color).
+- With two windows open, each one says which window the AI works with (the newest).
 
 ### AI assistant in the app
 
@@ -76,6 +75,5 @@ later, if it is still needed.
 ## Later, maybe
 
 - A library shelf with covers, To read, Reading and Done status, and search.
-- Backup and restore of all pdftint data in one file.
 - Reading time, tags, search across all notes.
 - An opt-in local OCR engine for scanned pages.
