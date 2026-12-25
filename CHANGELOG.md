@@ -4,6 +4,14 @@ All notable changes to pdftint are listed here. Versions follow [Semantic Versio
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+Keep your library safe, and an AI assistant that finds its way in your books.
+
+**Not tested by hand:** this version passed the automatic tests on Windows, macOS and Linux, and browser
+tests in Chromium with small sample PDFs. Nobody has tried it yet with a real AI client, a long book,
+or in Firefox and Safari. Your library keeps its format: nothing is converted.
+
 ### Added
 - **Backup and restore in one file**: *Back up* on the welcome screen saves your books, places,
   markers, notes, saved page text and colors in one file. *Restore a backup* adds them on another
@@ -170,6 +178,7 @@ First public release.
 - Desktop app: a tiny local Node.js server. On Windows it opens in its own Edge/Chrome window
   (`pdftint.vbs`); elsewhere `node server.js --app` opens a browser tab.
 
-[Unreleased]: https://github.com/mouabbi/pdftint/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mouabbi/pdftint/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mouabbi/pdftint/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mouabbi/pdftint/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/mouabbi/pdftint/releases/tag/v0.1.0
