@@ -50,8 +50,8 @@ function writeScannedPdf(file) {
   fs.writeFileSync(file, out, "latin1");
 }
 
-function startServer(data) {
-  const server = spawn(process.execPath, ["server.js", BOOK, "--no-open", `--port=${PORT}`], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: data } });
+function startServer(data, args = [BOOK], port = PORT) {
+  const server = spawn(process.execPath, ["server.js", ...args, "--no-open", `--port=${port}`], { cwd: ROOT, env: { ...process.env, PDFTINT_DATA: data } });
   const base = new Promise((resolve, reject) => {
     let out = "";
     server.stdout.on("data", (b) => {
@@ -150,6 +150,14 @@ async function until(fn, what, ms = 10000) {
   }
 }
 
+// Screenshots for a person to look at, only when PDFTINT_E2E_SHOTS names a folder (CI keeps them).
+const SHOTS = process.env.PDFTINT_E2E_SHOTS;
+async function shot(page, name) {
+  if (!SHOTS) return;
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, name + ".png") });
+}
+
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "pdftint-e2e-mcp-"));
 const scanned = path.join(data, "Scanned book.pdf");
 writeScannedPdf(scanned);
@@ -164,7 +172,7 @@ const browser = await chromium.launch({
   args: ["--host-resolver-rules=MAP pdftint.test 127.0.0.1"],
 });
 const { server, base } = startServer(data);
-let mcp = null, web = null;
+let mcp = null, web = null, moved = null;
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -187,7 +195,7 @@ try {
   mcp.notify("notifications/initialized");
   const { tools } = await mcp.request("tools/list", {});
   const names = tools.map((t) => t.name).sort();
-  const want = ["add_note", "get_current", "get_page_image", "get_page_text", "get_selection", "go_to_page", "list_books", "list_notes", "open_book", "save_page_text", "set_theme"];
+  const want = ["add_marker", "add_note", "get_current", "get_page_image", "get_page_text", "get_selection", "go_to_page", "list_books", "list_notes", "open_book", "save_page_text", "search_book", "set_theme", "update_note"];
   check(JSON.stringify(names) === JSON.stringify(want), "tools/list", names);
   step("mcp.js lists " + names.length + " tools");
 
@@ -210,6 +218,48 @@ try {
   const books = mcp.jsonOf(await mcp.call("list_books"));
   check(books.books[0]?.id === cur.id && books.books[0]?.notes === 1, "list_books", books);
   step("list_notes and list_books read the mirrored library, right after a change");
+
+  // Search: every page has "page", in any case; one page at a time with limit and next.
+  const hits = mcp.jsonOf(await mcp.call("search_book", { query: "PAGE" }));
+  check(hits.pages.length === 3 && hits.next === undefined && hits.searched.to === 3 && /Page 1: black body text/.test(hits.pages[0].passages.join()), "search_book", hits);
+  const one = mcp.jsonOf(await mcp.call("search_book", { query: "page", limit: 1 }));
+  check(one.pages.length === 1 && one.next === 2, "search_book stops at its limit and says where to go on", one);
+  const none = mcp.jsonOf(await mcp.call("search_book", { query: "zebra crossing" }));
+  check(none.pages.length === 0 && none.searched.to === 3, "search_book without a match", none);
+  step("search_book finds words, page by page");
+
+  // A marker of its own, then its note changed by the AI and put back by the reader.
+  const mark = mcp.jsonOf(await mcp.call("add_marker", { page: 1, quote: "white page", note: "First words", color: 1 }));
+  check(mark.kind === "marker", "add_marker", mark);
+  await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
+  const miss = await mcp.request("tools/call", { name: "add_marker", arguments: { page: 1, quote: "not in this book" } });
+  check(miss.isError && /not on page 1/.test(mcp.textOf(miss)), "add_marker without a match is refused", miss);
+  const changed = mcp.jsonOf(await mcp.call("update_note", { id: mark.id, note: "Second words", color: 3 }));
+  check(changed.previous.note === "First words" && changed.previous.color === 1, "update_note gives the old text back", changed);
+  await page.locator(".page").first().locator(".marks .mark.c3").waitFor();
+  const noteOf = async (id) => mcp.jsonOf(await mcp.call("list_notes")).notes.find((n) => n.id === id)?.note;
+  check((await noteOf(mark.id)) === "Second words", "update_note is saved");
+  await shot(page, "note-changed");
+  await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
+  await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
+  check((await noteOf(mark.id)) === "First words", "Undo puts the note back");
+  // Undo after a newer change, with another book open: the newer words stay.
+  await mcp.call("update_note", { id: mark.id, note: "Third words" });
+  await mcp.call("open_book", { path: scanned });
+  await page.evaluate(async (id) => {
+    const db = await import("./store/db.js");
+    await db.update("notes", id, (n) => n && { ...n, note: "Newer words", updated: n.updated + 1 });
+  }, mark.id);
+  await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
+  await page.locator("#toast.show", { hasText: "changed or deleted since" }).waitFor();
+  const stored = await page.evaluate(async (id) => (await (await import("./store/db.js")).get("notes", id)).note, mark.id);
+  check(stored === "Newer words", "Undo keeps a newer change", stored);
+  await mcp.call("open_book", { path: BOOK });
+  await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
+  await mcp.call("update_note", { id: mark.id, note: "First words" });
+  const lost = await mcp.request("tools/call", { name: "update_note", arguments: { id: "nope", note: "x" } });
+  check(lost.isError && /No such note/.test(mcp.textOf(lost)), "update_note on an unknown id", lost);
+  step("add_marker and update_note, with Undo in the window");
 
   const went = mcp.jsonOf(await mcp.call("go_to_page", { page: 2 }));
   check(went.page === 2 && went.pages === 3, "go_to_page", went);
@@ -265,6 +315,16 @@ try {
   check(ocr.includes("text saved from a scanned page") && ocr.includes("Text the AI read from the scan."), "get_page_text after save_page_text", ocr);
   step("save_page_text: the saved text is returned for the scanned page");
 
+  // The saved text is searched, and a quote from it is kept in the page's bookmark.
+  const inScan = mcp.jsonOf(await mcp.call("search_book", { query: "the scan" }));
+  check(inScan.pages.length === 1 && inScan.pages[0].source === "ocr" && inScan.withoutText === 1, "search_book in saved text", inScan);
+  const kept = mcp.jsonOf(await mcp.call("add_marker", { page: 1, quote: "the AI read", note: "From a scan" }));
+  check(kept.kind === "bookmark" && /scan/.test(kept.hint), "a quote on a scanned page", kept);
+  check((await noteOf(kept.id)) === "“the AI read”\nFrom a scan", "the bookmark holds the quote", await noteOf(kept.id));
+  const unread = await mcp.request("tools/call", { name: "add_marker", arguments: { page: 2, quote: "anything" } });
+  check(unread.isError && /get_page_image/.test(mcp.textOf(unread)), "a scan nobody read yet", unread);
+  step("saved scan text: search_book finds it, add_marker keeps a quote from it");
+
   await page.locator(".scan-hint button").click();
   check((await page.locator(".scan-hint").count()) === 0, "the hint can be dismissed");
 
@@ -299,6 +359,24 @@ try {
   check(bad.isError && /at most|from 1 to/.test(mcp.textOf(bad)), "go_to_page past the end is refused", bad);
   step("bad arguments come back as tool errors");
 
+  // A second window on the same app: both say so, and the newest gets the calls.
+  const two = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  two.setDefaultTimeout(TIMEOUT);
+  two.on("pageerror", (e) => errors.push("second window: " + e.message));
+  await two.goto(await base);
+  await two.locator("#toast.show", { hasText: "open in 2 windows" }).waitFor();
+  check(/this one \(the newest\)/.test(await two.locator("#toast").textContent()), "the newest window says it is the one");
+  await page.locator("#toast.show", { hasText: "not this one" }).waitFor();
+  check(/2 pdftint windows/.test(mcp.jsonOf(await mcp.call("get_current")).windows), "get_current tells about the windows");
+  await shot(two, "two-windows");
+  await two.close();
+  // A call may still reach the window that is closing (an error, as it should be): ask again.
+  await until(async () => {
+    const r = await mcp.request("tools/call", { name: "get_current", arguments: {} });
+    return !r.isError && mcp.jsonOf(r).windows === undefined;
+  }, "one window again");
+  step("two windows: both say which one the AI works with");
+
   await page.waitForTimeout(300); // let late work report errors
   if (errors.length) throw new Error("errors in the page:\n" + errors.join("\n"));
   step("no console errors in the desktop page");
@@ -312,6 +390,26 @@ try {
   const mirrored = () => JSON.parse(fs.readFileSync(path.join(data, "library.json"), "utf8")).books.find((b) => b.id === cur.id)?.page;
   await until(() => mirrored() === 3, "page 3 in library.json after the window closed", 3000);
   step("closing the window copies its last page turn to library.json");
+
+  // ---- the app on another port: the browser keeps a library per address, so this one is empty.
+  // It says where the books are, and leaves the copy MCP reads alone.
+  const gone = new Promise((resolve) => server.on("exit", resolve));
+  server.kill();
+  await gone;
+  const saved = fs.readFileSync(path.join(data, "library.json"), "utf8");
+  moved = startServer(data, [], PORT + 5);
+  const other = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  other.setDefaultTimeout(TIMEOUT);
+  await other.goto(await moved.base);
+  await other.locator("#elsewhere", { hasText: `saved for port ${PORT}` }).waitFor();
+  await shot(other, "other-port");
+  await other.waitForTimeout(800);
+  check(fs.readFileSync(path.join(data, "library.json"), "utf8") === saved, "the empty library replaced the real copy");
+  await other.locator("#file").setInputFiles(BOOK);
+  await other.locator(".page canvas").first().waitFor();
+  check(!(await other.locator("#elsewhere").isVisible()), "the message leaves with the welcome screen");
+  await other.close();
+  step("another port: the welcome screen says where the books are saved");
 
   // ---- the plain web version: no server, so no bridge and no request for it.
   web = await startStatic();
@@ -334,6 +432,7 @@ try {
   mcp?.close();
   await browser.close();
   server.kill();
+  moved?.server.kill();
   web?.close();
   // Windows may hold the files for a moment after the processes end.
   await new Promise((r) => setTimeout(r, 300));

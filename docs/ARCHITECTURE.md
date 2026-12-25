@@ -90,7 +90,7 @@ AI client ──stdio──▶ mcp.js ──HTTP + token──▶ server.js ─�
   and first checks that the process is alive and that the server proves it knows the token
   (`GET /book-info?proof=<nonce>` answers an HMAC), so a stale file never sends anything to
   another program. Launching with a book while pdftint runs hands the book to the running app.
-- Live tools (`get_current`, `get_page_text`, `get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`, `add_note`, `set_theme`) go `POST /api/call` → the newest window's event stream → its handler in `ui/assistant.js` → `POST /api/bridge/reply`.
+- Live tools (`get_current`, `get_page_text`, `search_book`, `get_page_image`, `save_page_text`, `get_selection`, `open_book`, `go_to_page`, `add_note`, `add_marker`, `update_note`, `set_theme`) go `POST /api/call` → the newest window's event stream → its handler in `ui/assistant.js` → `POST /api/bridge/reply`.
 - Offline tools (`list_books`, `list_notes`) read `library.json`, written only by the server that
   owns the session. The window sends it in two halves: the books at most every 15 s (a page turn
   changes only them), the notes 300 ms after they change; when the window is hidden or closed it

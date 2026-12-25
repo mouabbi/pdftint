@@ -21,6 +21,9 @@
 //   onOpen(fn)                  fn({ name, v, path }) when the server makes a new book current
 //                               (from openPath here or from the AI). Load it from `book?v=<v>`.
 //                               Returns a function that unsubscribes.
+//   onWindows(fn)               fn({ count, newest }) when the number of open pdftint windows
+//                               changes. newest: this window gets the AI's calls.
+//   windowCount()               how many windows are open, this one included.
 
 const MAX_BACKOFF = 30000;
 const KEEPALIVE_MAX = 60000; // browsers cap keepalive bodies at 64 KiB
@@ -31,6 +34,8 @@ let backoff = 1000;
 let lastV = 0;
 const tools = new Map();
 const openers = new Set();
+const watchers = new Set();
+let windows = 1;
 let mirrorChain = Promise.resolve();
 
 export function initBridge(info) {
@@ -51,6 +56,12 @@ export function onOpen(fn) {
   openers.add(fn);
   return () => openers.delete(fn);
 }
+
+export function onWindows(fn) {
+  watchers.add(fn);
+}
+
+export const windowCount = () => windows;
 
 // keepalive lets a save finish while the page unloads, but only for small bodies (in bytes); a
 // bigger one is still sent as a normal request (on "hidden" the page usually lives on).
@@ -104,6 +115,7 @@ function connect() {
   source = new EventSource(`api/bridge?t=${encodeURIComponent(token)}`);
   source.onopen = () => {
     backoff = 1000;
+    windows = 1; // the server tells when there are more
   };
   source.addEventListener("call", (e) => runCall(e.data));
   source.addEventListener("open", (e) => {
@@ -111,6 +123,15 @@ function connect() {
       announce(JSON.parse(e.data));
     } catch {
       // A malformed event: ignore it.
+    }
+  });
+  source.addEventListener("windows", (e) => {
+    try {
+      const { count, newest } = JSON.parse(e.data);
+      windows = Number.isInteger(count) && count > 0 ? count : 1;
+      for (const fn of watchers) fn({ count: windows, newest: newest === true });
+    } catch (err) {
+      console.error(err);
     }
   });
   // EventSource gives up for good on some errors (a restarted server answers 401 to the old

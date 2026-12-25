@@ -133,3 +133,8 @@ export function openedLabel(opened, now, locale) {
   const sameYear = d.getFullYear() === new Date(now).getFullYear();
   return d.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
+
+// The welcome screen's message when the reader's books are saved for another port (desktop app).
+export const elsewhereText = ({ port, books }, here) =>
+  `Your ${books === 1 ? "book is" : `${books} books are`} not lost: ${books === 1 ? "it is" : "they are"} saved for port ${port}, and pdftint now runs on port ${here}. ` +
+  `Another program was probably using port ${port}. Close it, close pdftint, then start pdftint again.`;

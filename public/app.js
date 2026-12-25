@@ -22,7 +22,7 @@ import { initFocus } from "./ui/focus.js";
 import { initOutline } from "./ui/outline.js";
 import { initProgress } from "./ui/progress.js";
 import { initFiles } from "./ui/files.js";
-import { initLibrary } from "./ui/library.js";
+import { initLibrary, setElsewhere } from "./ui/library.js";
 import { initKeys } from "./ui/keys.js";
 import { initThumbs } from "./viewer/thumbs.js";
 import { initBridge } from "./bridge.js";
@@ -79,6 +79,7 @@ if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
     .then((info) => {
       if (info?.app) new EventSource("alive");
       if (initBridge(info)) initAssistant({ themes });
+      if (info?.library) setElsewhere(info.library);
       // After "Library" (L) a reload stays on the library instead of reopening the book.
       if (info?.name && !wentToLibrary()) {
         const url = info.v ? "book?v=" + encodeURIComponent(info.v) : "book"; // v: a new book busts the cache

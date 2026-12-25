@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   MAX_BOOKS, legacyId, bookId, sanitizeZoom, sanitizeRecord, openRecord, progressFrom, progressOf,
-  byRecent, toEvict, bookTitle, pageLabel, openedLabel,
+  byRecent, toEvict, bookTitle, pageLabel, openedLabel, elsewhereText,
 } from "../public/core/library.js";
 
 const FP = "4f1c2a9be0d3c7a8f6e5d4c3b2a19087";
@@ -152,4 +152,9 @@ test("labels: title, page, last opened", () => {
   assert.equal(openedLabel(new Date(2026, 5, 11, 9, 0).getTime(), now), "4 days ago");
   assert.match(openedLabel(new Date(2026, 0, 3).getTime(), now, "en-US"), /^Jan 3$/);
   assert.match(openedLabel(new Date(2024, 0, 3).getTime(), now, "en-US"), /^Jan 3, 2024$/);
+});
+
+test("elsewhereText: books saved for another port", () => {
+  assert.match(elsewhereText({ port: 4173, books: 12 }, "4174"), /^Your 12 books are not lost: they are saved for port 4173, and pdftint now runs on port 4174\./);
+  assert.match(elsewhereText({ port: 4173, books: 1 }, "4174"), /^Your book is not lost: it is saved/);
 });

@@ -16,6 +16,10 @@
 //                                         with a note is kept: { added: false, kept: true, note }.
 //   createNote(fields)                    a note from { kind, page, color, rects, text, note }
 //   updateNote(id, patch, { delay? })     change note / color; delay > 0 debounces the write
+//   changeNote(id, patch)                 the same, now; resolves with the stored record, or null
+//   notesReady()                          resolves once the open book's notes are loaded
+//   addQuote({ page, quote, note?, color? }) a marker on the quote; on a scanned page whose saved
+//                                         text has it, a bookmark that holds the quote; else null
 //   removeNote(id) / restoreNote(record)  delete (resolves with the record, for Undo) / put back
 //   flushNotes()                          write pending changes now
 //
@@ -27,6 +31,8 @@ import * as db from "../store/db.js";
 import { state } from "../state.js";
 import { sanitizeNote, sortNotes, filterNotes, cleanQuote, COLORS, MAX_NOTE } from "../core/notes.js";
 import { findQuote } from "../core/geometry.js";
+import { findAll } from "../core/search.js";
+import { joinText } from "../core/assistant.js";
 import { currentPage } from "../viewer/pages.js";
 
 let book = ""; // the id of the book whose notes are in memory
@@ -51,7 +57,9 @@ async function load(id) {
   emit({ change: "load" });
 }
 
-window.addEventListener("pdftint:bookopen", (e) => { if (e.detail?.book?.id) load(e.detail.book.id); });
+let loading = Promise.resolve();
+export const notesReady = () => loading;
+window.addEventListener("pdftint:bookopen", (e) => { if (e.detail?.book?.id) loading = load(e.detail.book.id); });
 window.addEventListener("pdftint:bookclose", () => {
   flushNotes();
   book = "";
@@ -73,8 +81,9 @@ export const notesOnPage = (page) => [...notes.values()].filter((n) => n.page ==
 // ---- writing
 
 async function write(n) {
-  await db.put("notes", n);
+  const ok = await db.put("notes", n);
   emit({ change: "update", id: n.id, page: n.page });
+  return ok;
 }
 
 const validPage = (page) => Number.isInteger(page) && page >= 1 && (!state.doc || page <= state.doc.numPages);
@@ -103,6 +112,19 @@ export function updateNote(id, patch, { delay = 0 } = {}) {
   if (delay > 0) pending.set(id, setTimeout(() => { pending.delete(id); if (notes.get(id) === n) write(n); }, delay));
   else { pending.delete(id); write(n); }
   return true;
+}
+
+// For the AI's update_note: the change is stored when this resolves (null: it could not be).
+export async function changeNote(id, patch) {
+  const old = notes.get(id);
+  const n = old && sanitizeNote({ ...old, ...pick(patch), updated: Date.now() });
+  if (!n) return null;
+  clearTimeout(pending.get(id));
+  pending.delete(id);
+  notes.set(id, n);
+  if (await write(n)) return copy(n);
+  if (notes.get(id) === n) notes.set(id, old);
+  return null;
 }
 
 const pick = (p) => {
@@ -197,10 +219,34 @@ function measurer(styles) {
   };
 }
 
-// The MCP add_note tool: a marker when the quote is on the page, else a bookmark with the note.
+// The text an AI read from a scanned page (save_page_text), or "" when the page has its own
+// text or none was saved.
+export async function scanText(page) {
+  const doc = state.doc, id = state.bookId;
+  if (!doc || !validPage(page)) return "";
+  const saved = await db.get("pagetext", [id, page]);
+  if (typeof saved?.text !== "string" || !saved.text) return "";
+  const content = await doc.getPage(page).then((p) => p.getTextContent(), () => null);
+  return doc === state.doc && content && !joinText(content.items) ? saved.text : "";
+}
+
+// A quote on its page. A scan has no text to color, only what was read from its image: there
+// the page's bookmark keeps the quote, above the note.
+export async function addQuote({ page, quote, note = "", color } = {}) {
+  const m = await addMarker({ page, quote, note, color });
+  if (m) return m;
+  const opened = book;
+  const text = await scanText(page);
+  const [hit] = findAll(text, cleanQuote(quote), 1);
+  if (!hit || opened !== book) return null;
+  const words = `“${cleanQuote(text.slice(hit.start, hit.end))}”`;
+  return addBookmark({ page, note: note.trim() ? `${words}\n${note.trim()}` : words });
+}
+
+// The MCP add_note tool: the quote when it is on the page, else a bookmark with the note.
 export async function addNote({ page, note = "", quote, color } = {}) {
   if (quote) {
-    const m = await addMarker({ page, quote, note, color });
+    const m = await addQuote({ page, quote, note, color });
     if (m) return m;
   }
   return addBookmark({ page, note });

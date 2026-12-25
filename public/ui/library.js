@@ -10,7 +10,7 @@
 import { $, state } from "../state.js";
 import { closeBook } from "../book.js";
 import { listBooks, getBook, getThumb, getHandle, removeBook, restoreBook } from "../store/books.js";
-import { bookTitle, pageLabel, openedLabel } from "../core/library.js";
+import { bookTitle, pageLabel, openedLabel, elsewhereText } from "../core/library.js";
 import { toast } from "./toast.js";
 
 let openFile = null, pick = null;
@@ -27,6 +27,14 @@ const FIRST = Symbol("first card"); // focusId: the first card, whichever it is
 // "Pick <name> again". Without a server, leave it unset.
 export function setPathOpener(fn) {
   pathOpener = typeof fn === "function" ? fn : null;
+}
+
+// Desktop app only: the library saved for another port, { port, books } (server.js bookInfo).
+// The browser keeps one library per address, so on another port this one starts empty.
+let elsewhere = null;
+export function setElsewhere(lib) {
+  elsewhere = Number.isInteger(lib?.port) && lib.books > 0 ? lib : null;
+  renderSoon();
 }
 
 const visible = () => !document.body.classList.contains("has-doc");
@@ -164,6 +172,9 @@ async function render() {
 
   $(".welcome").classList.toggle("has-books", books.length > 0);
   $("#library").hidden = !books.length;
+  const lost = $("#elsewhere");
+  lost.hidden = !elsewhere || books.length > 0;
+  if (!lost.hidden) lost.textContent = elsewhereText(elsewhere, location.port);
   $("#recentHead").hidden = list.hidden = !rest.length;
 
   const want = focusId || had;

@@ -14,18 +14,22 @@ import { openPdf, currentBook, listBooks, getBook } from "../book.js";
 import { currentPage, goTo } from "../viewer/pages.js";
 import { applyTheme } from "./theme.js";
 import { isPanelOpen, openPanel } from "./panel.js";
-import { addNote, listNotes } from "./notes.js";
+import { addNote, addQuote, changeNote, getNote, notesReady, scanText, listNotes } from "./notes.js";
 import { showNote } from "./marks.js";
 import { currentSelection } from "./selection.js";
 import { reopen, setPathOpener } from "./library.js";
 import { toast } from "./toast.js";
-import { registerTool, sendMirror, mirrorIdle, openPath, onOpen } from "../bridge.js";
+import { registerTool, sendMirror, mirrorIdle, openPath, onOpen, onWindows, windowCount } from "../bridge.js";
 import { bookTitle } from "../core/library.js";
+import { findAll, around, searchable } from "../core/search.js";
 import { joinText, onlyKeys, intArg, strArg, pageTextArg, mirrorBooks, mirrorNotes, hashText, MIRROR_MAX_BYTES } from "../core/assistant.js";
 
 const IMAGE_MAX_PX = 6e6; // a very tall page is drawn smaller rather than eating memory
 const IMAGE_PNG_PX = 5e5; // small images as PNG (sharp text), bigger ones as JPEG
 const IMAGE_MAX_B64 = 7 * 1024 * 1024; // the server takes 8 MiB per reply
+
+const SEARCH_MS = 15000; // search_book stops here and says where to go on (a call has 30 s)
+const SNIPPETS = 3; // passages shown per page
 
 let themes = [];
 
@@ -106,6 +110,43 @@ async function pageText(args) {
   return { page, scanned: true, hint: "This page is a scanned image. Read it with get_page_image, then save the text with save_page_text." };
 }
 
+// Pages with the words, in order, with a few passages of each. Text saved from scanned pages is
+// searched too. It stops after `limit` pages or SEARCH_MS and gives the page to go on from.
+async function searchBook(args) {
+  onlyKeys(args, ["query", "from", "limit"]);
+  const doc = needDoc();
+  const query = strArg(args, "query", { required: true, max: 200 });
+  if (!searchable(query)) throw new Error('"query" needs letters or numbers.');
+  const from = intArg(args, "from", { min: 1, max: doc.numPages, fallback: 1 });
+  const limit = intArg(args, "limit", { min: 1, max: 50, fallback: 20 });
+  const saved = new Map((await db.byPrefix("pagetext", state.bookId)).map((t) => [t.page, t.text]));
+  const end = performance.now() + SEARCH_MS;
+  const pages = [];
+  let page = from, scanned = 0;
+  while (page <= doc.numPages && pages.length < limit && (page === from || performance.now() < end)) {
+    const content = await doc.getPage(page).then((p) => p.getTextContent()).catch((e) => {
+      if (doc === state.doc) console.warn(`pdftint: cannot read page ${page}:`, e);
+      return null;
+    });
+    if (doc !== state.doc) throw new Error("The book was closed during the search.");
+    let text = joinText(content?.items);
+    const ocr = !text && typeof saved.get(page) === "string" && saved.get(page) !== "";
+    if (ocr) text = saved.get(page);
+    if (!text) scanned++;
+    const hits = findAll(text, query);
+    if (hits.length) {
+      const entry = { page, matches: hits.length, passages: hits.slice(0, SNIPPETS).map((h) => around(text, h)) };
+      if (ocr) entry.source = "ocr";
+      pages.push(entry);
+    }
+    page++;
+  }
+  const out = { pages, searched: { from, to: page - 1 }, bookPages: doc.numPages };
+  if (page <= doc.numPages) out.next = page;
+  if (scanned) out.withoutText = scanned; // scans nobody read yet, covers, blank pages
+  return out;
+}
+
 // One image at a time: each holds a full-size canvas while it is drawn.
 let imageQueue = Promise.resolve();
 function pageImage(args) {
@@ -171,7 +212,10 @@ function getCurrent(args) {
   onlyKeys(args, []);
   needDoc();
   const b = state.book;
-  return { id: b.id, title: bookTitle(b.name), page: currentPage(), pages: state.doc.numPages, theme: state.settings.theme };
+  const out = { id: b.id, title: bookTitle(b.name), page: currentPage(), pages: state.doc.numPages, theme: state.settings.theme };
+  const n = windowCount();
+  if (n > 1) out.windows = `${n} pdftint windows are open. This is the newest one, the only one these tools work with. If the user means a book in another window, open it with open_book.`;
+  return out;
 }
 
 function getSelection(args) {
@@ -201,6 +245,65 @@ async function addNoteTool(args) {
   const what = rec.kind === "marker" ? "Passage marked" : "Note added";
   toast(`${what} on page ${page} by your AI assistant`, { action: "Show", onAction: () => showNote(rec.id, { focus: false }) });
   return { id: rec.id, kind: rec.kind, page: rec.page };
+}
+
+async function addMarkerTool(args) {
+  onlyKeys(args, ["page", "quote", "note", "color"]);
+  const doc = needDoc();
+  const page = pageOf(args, doc);
+  const quote = strArg(args, "quote", { required: true, max: 2000, empty: false });
+  const note = strArg(args, "note", { max: 10000 }) ?? "";
+  const color = intArg(args, "color", { min: 0, max: 3, fallback: 0 });
+  await notesReady();
+  const rec = await addQuote({ page, quote, note, color });
+  if (!rec) {
+    const content = await doc.getPage(page).then((p) => p.getTextContent());
+    if (!joinText(content.items) && !(await scanText(page))) {
+      throw new Error(`Page ${page} is a scanned image with no saved text. Read it with get_page_image, save the text with save_page_text, then try again.`);
+    }
+    throw new Error(`This quote is not on page ${page}. Copy it exactly from get_page_text (search_book finds the page), and keep it inside one page.`);
+  }
+  const marked = rec.kind === "marker";
+  toast(`${marked ? "Passage marked" : "Quote kept"} on page ${page} by your AI assistant`, { action: "Show", onAction: () => showNote(rec.id, { focus: false }) });
+  const out = { id: rec.id, kind: rec.kind, page: rec.page };
+  if (!marked) out.hint = "This page is a scan, so nothing can be highlighted: the page's bookmark now holds the quote.";
+  return out;
+}
+
+// Changes a note's text or color, never deletes one. What it replaced goes back to the AI and
+// behind Undo, so nothing the reader wrote is lost.
+async function updateNoteTool(args) {
+  onlyKeys(args, ["id", "note", "color"]);
+  needDoc();
+  const id = strArg(args, "id", { required: true, max: 100, empty: false });
+  const note = strArg(args, "note", { max: 10000, empty: false });
+  const color = intArg(args, "color", { min: 0, max: 3, fallback: -1 });
+  if (note === undefined && color < 0) throw new Error('Give "note", "color" or both.');
+  await notesReady();
+  const old = getNote(id);
+  if (!old) throw new Error("No such note in the open book. list_notes gives the ids and their books: open the note's book first with open_book.");
+  if (color >= 0 && old.kind === "bookmark") throw new Error("A bookmark has no color.");
+  const patch = {};
+  if (note !== undefined) patch.note = note;
+  if (color >= 0) patch.color = color;
+  const rec = await changeNote(id, patch);
+  if (!rec) throw new Error("pdftint could not save the note.");
+  toast(`Note changed on page ${rec.page} by your AI assistant`, { action: "Undo", ms: 20000, onAction: () => undoChange(old, rec) });
+  return { id, kind: rec.kind, page: rec.page, previous: { note: old.note, ...(old.kind === "marker" && { color: old.color }) } };
+}
+
+// Undo, unless the note was changed again or deleted since (then the newer words stay).
+async function undoChange(old, changed) {
+  let ok;
+  if (state.bookId === old.book) {
+    await notesReady();
+    ok = getNote(old.id)?.updated === changed.updated && (await changeNote(old.id, { note: old.note, color: old.color }));
+  } else { // its book was closed since: the stored note is compared
+    ok = await db.update("notes", old.id, (now) =>
+      now?.updated === changed.updated ? { ...now, note: old.note, color: old.color, updated: Date.now() } : undefined);
+    if (ok) window.dispatchEvent(new CustomEvent("pdftint:notes", { detail: { book: old.book, change: "update", id: old.id, page: old.page } }));
+  }
+  if (!ok) toast("The note was changed or deleted since: it stays as it is.");
 }
 
 function setTheme(args) {
@@ -331,11 +434,32 @@ async function syncLibrary(args) {
   return { synced: true };
 }
 
+// ---- several windows open: say which one the AI works with
+//
+// Said once each time a second window appears (not for every new one), after a short wait: a
+// reload or a lost connection can look like two windows for a moment.
+const WINDOWS_WAIT = 1500;
+let windowsTimer = 0, windowsTold = false;
+
+function windowsChanged({ count, newest }) {
+  clearTimeout(windowsTimer);
+  if (count < 2) {
+    windowsTold = false;
+    return;
+  }
+  if (windowsTold) return;
+  windowsTimer = setTimeout(() => {
+    windowsTold = true;
+    toast(`pdftint is open in ${count} windows. If you use an AI assistant, it works with ${newest ? "this one (the newest)" : "the newest one, not this one"}.`, { ms: 10000 });
+  }, WINDOWS_WAIT);
+}
+
 // themeList: the built-in themes (themes.json).
 export function initAssistant({ themes: themeList }) {
   themes = themeList;
 
   onOpen(loadVersion);
+  onWindows(windowsChanged);
   // Recent books opened by path reopen through the server (the welcome screen, open_book).
   setPathOpener(async (book) => !!(await openByPath(book.path)));
 
@@ -343,10 +467,13 @@ export function initAssistant({ themes: themeList }) {
   registerTool("get_page_text", pageText);
   registerTool("get_page_image", pageImage);
   registerTool("save_page_text", savePageText);
+  registerTool("search_book", searchBook);
   registerTool("get_selection", getSelection);
   registerTool("open_book", openBookQueued);
   registerTool("go_to_page", goToPage);
   registerTool("add_note", addNoteTool);
+  registerTool("add_marker", addMarkerTool);
+  registerTool("update_note", updateNoteTool);
   registerTool("set_theme", setTheme);
   registerTool("sync_library", syncLibrary);
 

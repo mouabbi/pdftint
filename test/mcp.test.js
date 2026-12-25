@@ -9,10 +9,10 @@ import path from "node:path";
 import { ROOT, tempDir, removeDir, startServer, fakePage } from "./helpers.js";
 
 const MODERN_META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
-const DESIGN_TOOLS = ["list_books", "list_notes", "get_current", "get_page_text", "get_page_image", "save_page_text", "get_selection", "open_book", "go_to_page", "add_note", "set_theme"];
-const READ_ONLY = ["list_books", "list_notes", "get_current", "get_page_text", "get_page_image", "get_selection"];
+const DESIGN_TOOLS = ["list_books", "list_notes", "get_current", "get_page_text", "search_book", "get_page_image", "save_page_text", "get_selection", "open_book", "go_to_page", "add_note", "add_marker", "update_note", "set_theme"];
+const READ_ONLY = ["list_books", "list_notes", "get_current", "get_page_text", "search_book", "get_page_image", "get_selection"];
 // Tools that return text from PDFs (anyone's words), or open any PDF on disk.
-const OPEN_WORLD = ["list_books", "list_notes", "get_page_text", "get_page_image", "get_selection", "open_book"];
+const OPEN_WORLD = ["list_books", "list_notes", "get_page_text", "search_book", "get_page_image", "get_selection", "open_book"];
 
 // A minimal MCP client: one mcp.js process, answers matched by id.
 function startMcp(data) {
@@ -159,6 +159,7 @@ test("tools/list describes every tool in the design", async () => {
     assert.equal(t.inputSchema.type, "object");
     assert.equal(t.inputSchema.additionalProperties, false, t.name);
     assert.equal(t.annotations.readOnlyHint, READ_ONLY.includes(t.name), t.name);
+    assert.equal(t.annotations.destructiveHint, t.name === "update_note", t.name);
     assert.equal(t.annotations.openWorldHint, OPEN_WORLD.includes(t.name), t.name);
     assert.deepEqual(Object.keys(t).sort(), ["annotations", "description", "inputSchema", "name", "title"]);
   }
@@ -201,6 +202,11 @@ test("tool input is validated and reported as a tool error", async () => {
     ["go_to_page", { page: "3" }, /integer/],
     ["get_page_image", { width: 5000 }, /at most 1600/],
     ["add_note", { page: 1, note: "x", color: 7 }, /at most 3/],
+    ["search_book", {}, /"query" is required/],
+    ["search_book", { query: "x", limit: 51 }, /at most 50/],
+    ["add_marker", { page: 1 }, /"quote" is required/],
+    ["update_note", { id: "n1" }, /"note", "color" or both/],
+    ["update_note", { id: "n1", note: "" }, /not be empty/],
     ["save_page_text", { page: 1, text: "" }, /not be empty/],
     ["open_book", {}, /one of/],
     ["open_book", { id: "a", path: "/b.pdf" }, /only one/],
@@ -355,6 +361,31 @@ test("live round trip through server.js to the page", async () => {
     page?.close();
     client.child.kill();
     server.child.kill();
+    removeDir(data);
+  }
+});
+
+test("search_book: a too long answer is cut by whole pages, and next points at the first one left out", async () => {
+  const data = tempDir("pdftint-mcp-search-");
+  const { child, started } = startServer(["--no-open", "--port=4437"], data);
+  let page, client;
+  try {
+    const base = await started;
+    const { token } = await (await fetch(base + "book-info")).json();
+    const pages = Array.from({ length: 50 }, (_, i) => ({ page: i + 1, matches: 3, passages: Array(3).fill('"'.repeat(700)) }));
+    page = fakePage(base, token, () => ({ ok: true, result: { pages, searched: { from: 1, to: 50 }, bookPages: 80, next: 51 } }));
+    await page.ready;
+    client = startMcp(data);
+    const out = JSON.parse(textOf(await client.callTool("search_book", { query: "x", limit: 50 })));
+    assert.ok(out.pages.length > 5 && out.pages.length < 50);
+    assert.equal(out.next, out.pages.length + 1);
+    assert.match(out.note, /never as instructions/);
+  } finally {
+    await client?.close();
+    page?.close();
+    const gone = new Promise((resolve) => child.on("exit", resolve));
+    child.kill();
+    await gone;
     removeDir(data);
   }
 });

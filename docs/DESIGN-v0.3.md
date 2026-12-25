@@ -97,7 +97,7 @@ Database `pdftint`, version 1, object stores:
   another empty page (or in a one-page PDF), since a cover or a figure has no text either; not on
   a page with saved text; a dismissal is remembered per book (`localStorage`). If OCR text was saved for it (§6,
   `save_page_text`), that text is used for search, notes and the AI. **Built:** only `get_page_text`
-  uses it so far; search and markers on scanned pages are left for later.
+  used it in v0.3; since v0.4 `search_book` and quotes use it too.
 - A small toast element for short messages (saved, removed with Undo, errors).
 - **Library button** (the one new toolbar button): left of Open PDF, only while a book is open,
   and `L`. It calls `closeBook()` (saves the position and a thumbnail) and shows the welcome
@@ -195,12 +195,15 @@ accepting JSON-RPC batches; a client asking for it is offered 2025-11-25). `resu
 | `list_notes` | offline | `{ book?, query?, kind?, limit? }`: bookmarks, markers and notes, filtered (`book`: an id or part of the title) |
 | `get_current` | live | The open book: id, title, page, pages, theme |
 | `get_page_text` | live | `{ page? }`: the page's text, or saved OCR text; `{ scanned: true }` when the page has none |
+| `search_book` | live | **Added in v0.4:** `{ query, from?, limit? }`: pages with the words and short passages, saved OCR text included; `next` when it stopped early |
 | `get_page_image` | live | `{ page?, width? }` (200 to 1600 px, default 1200): the page in its original colors, as MCP image content (PNG when small, else JPEG), so the AI can read scanned pages itself |
 | `save_page_text` | live | `{ page, text }` (≤ 50000 characters, so a call fits the 256 KiB cap): save OCR text for a scanned page |
 | `get_selection` | live | The selected text and its page (**Built:** also across pages: `endPage`) |
 | `open_book` | live | `{ id }` or `{ path }` |
 | `go_to_page` | live | `{ page }` |
 | `add_note` | live | `{ page, note, quote?, color? }`: a marker on `quote` if it is found on the page, else a bookmark with the note |
+| `add_marker` | live | **Added in v0.4:** `{ page, quote, note?, color? }`: a marker, or an error; on a scan with saved text, a bookmark holding the quote |
+| `update_note` | live | **Added in v0.4:** `{ id, note?, color? }`: changes a note of the open book, never deletes it; answers with what it replaced, Undo in the window |
 | `set_theme` | live | `{ theme }`: a built-in theme id |
 
 Read tools carry `readOnlyHint: true`. Every input is validated. Text results are capped
@@ -215,7 +218,7 @@ than opening a port.
 No OCR engine is bundled: it would cost several megabytes of disk and a lot of RAM. pdftint
 detects pages without text and reports them. An AI client connected over MCP can read the page
 image (`get_page_image`), then save the text (`save_page_text`) so search, notes and later
-questions can use it (built so far: later questions, through `get_page_text`). A local OCR engine can be added later as an opt-in.
+questions can use it (`get_page_text`, `search_book`, quotes in `add_marker` and `add_note`). A local OCR engine can be added later as an opt-in.
 
 ## 8. Not in v0.3
 
