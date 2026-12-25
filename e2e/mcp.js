@@ -422,6 +422,46 @@ try {
   await webPage.goto(`http://pdftint.test:${WEB_PORT}/`);
   await webPage.locator("#file").setInputFiles(BOOK);
   await webPage.locator(".page canvas").first().waitFor();
+
+  // Backup in one browser, restore in another (a new context has its own empty storage).
+  const pick = { id: "e2e-book", name: "From a backup.pdf", pages: 9, page: 4, opened: Date.now() - 1000, progress: 0.4 };
+  await webPage.evaluate(async (book) => {
+    const db = await import("./store/db.js");
+    await db.put("books", book);
+    await db.put("notes", { id: "e2e-note", book: book.id, kind: "bookmark", page: 4, color: 0, rects: [], text: "", note: "Kept", created: 1, updated: 1 });
+    localStorage.setItem("pdftint.settings", JSON.stringify({ theme: "night", bg: "#141414", fg: "#d6d6d6", warmth: 30 }));
+  }, pick);
+  await webPage.locator("#libraryBtn").click();
+  await webPage.locator(".book", { hasText: "From a backup" }).waitFor();
+  await shot(webPage, "backup");
+  const [download] = await Promise.all([webPage.waitForEvent("download"), webPage.locator("#backUp").click()]);
+  check(/^pdftint-backup-\d{4}-\d\d-\d\d\.json$/.test(download.suggestedFilename()), "the backup's name", download.suggestedFilename());
+  const backup = path.join(data, "backup.json");
+  await download.saveAs(backup);
+
+  const fresh = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
+  fresh.setDefaultTimeout(TIMEOUT);
+  fresh.on("pageerror", (e) => errors.push("restore page error: " + e.message));
+  await fresh.goto(`http://pdftint.test:${WEB_PORT}/`);
+  await fresh.locator("#restore").waitFor();
+  check(!(await fresh.locator("#backUp").isVisible()), "nothing to back up on a first visit");
+  await fresh.locator("#backupFile").setInputFiles(BOOK);
+  await fresh.locator("#openError", { hasText: "not a pdftint backup" }).waitFor();
+  await fresh.locator("#backupFile").setInputFiles(backup);
+  await fresh.locator("#toast.show", { hasText: "Restored 2 books and 1 note" }).waitFor();
+  await until(async () => (await fresh.locator(".book").count()) === 2, "both books are on the welcome screen");
+  const got = await fresh.evaluate(async () => ({
+    note: (await (await import("./store/db.js")).get("notes", "e2e-note"))?.note,
+    bg: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(),
+    warmth: document.querySelector("#warmth").value,
+  }));
+  check(got.note === "Kept" && got.bg === "#141414" && got.warmth === "30", "notes and colors came back", got);
+  await shot(fresh, "restored");
+  await fresh.locator("#backupFile").setInputFiles(backup);
+  await fresh.locator("#toast.show", { hasText: "already here" }).waitFor();
+  await fresh.context().close();
+  step("backup in one browser, restore in another; a second restore changes nothing");
+
   await webPage.waitForTimeout(800);
   check(asked.length === 0, "the web version asked for the desktop server", asked);
   if (errors.length) throw new Error("errors in the web version:\n" + errors.join("\n"));

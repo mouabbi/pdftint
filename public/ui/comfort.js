@@ -39,5 +39,11 @@ export function initComfort() {
     for (const k of KEYS) state.settings[k] = DEFAULTS[k];
     saveSettings(); apply(); show();
   };
-  apply(); show();
+  showComfort();
+}
+
+// The sliders and the tint, from the settings.
+export function showComfort() {
+  apply();
+  show();
 }

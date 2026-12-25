@@ -32,6 +32,18 @@ position, zoom, colors and rotation.
 - Each book is recognized by the PDF's own fingerprint and page count. A copy saved with changes
   (a filled-in form, a new version of a report) counts as a separate book.
 
+### Back up and restore
+
+**Back up**, under your books on the welcome screen, saves one file: your books and the page you were
+on, markers, bookmarks, notes, text saved from scanned pages, and your colors. Your PDFs are not in it.
+
+**Restore a backup** adds the books and notes of such a file, for example on a new computer or in
+another browser. It never deletes anything. Where both have the same book or note, the newer one
+stays. Your colors come back only in a browser where you have not changed them yet. The list keeps 50
+books, so restored ones fill the free places. Click a restored book and pick its PDF again once.
+
+The file is not encrypted: keep it somewhere private.
+
 ## Controls
 
 | Control | What it does |

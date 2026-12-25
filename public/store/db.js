@@ -150,6 +150,17 @@ export async function put(store, value) {
   return true;
 }
 
+// Add or replace several records of one store in one transaction: all of them, or none.
+export async function putMany(store, values) {
+  if (!values.length) return true;
+  if (!memory) {
+    const ok = await run(store, "readwrite", (s) => { for (const v of values) s.put(v); }).then(() => true, safe("write", false));
+    if (!memory) return ok;
+  }
+  for (const v of values) memory[store].set(keyOf(store, v), copy(v));
+  return true;
+}
+
 // Delete the record with this key. Resolves true once it is gone.
 export async function del(store, key) {
   if (!memory) {
