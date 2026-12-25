@@ -243,6 +243,21 @@ try {
   await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
   await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
   check((await noteOf(mark.id)) === "First words", "Undo puts the note back");
+  // Undo after a newer change, with the book closed: the newer words stay.
+  await mcp.call("update_note", { id: mark.id, note: "Third words" });
+  await page.evaluate(async (id) => {
+    const db = await import("./store/db.js");
+    document.querySelector("#libraryBtn").click();
+    await db.update("notes", id, (n) => n && { ...n, note: "Newer words", updated: n.updated + 1 });
+  }, mark.id);
+  await page.waitForFunction(() => !document.body.classList.contains("has-doc"));
+  await page.locator("#toast .toast-action", { hasText: "Undo" }).click();
+  await page.locator("#toast.show", { hasText: "changed or deleted since" }).waitFor();
+  const stored = await page.evaluate(async (id) => (await (await import("./store/db.js")).get("notes", id)).note, mark.id);
+  check(stored === "Newer words", "Undo keeps a newer change", stored);
+  await mcp.call("open_book", { path: BOOK });
+  await page.locator(".page").first().locator(".marks .mark.c1").waitFor();
+  await mcp.call("update_note", { id: mark.id, note: "First words" });
   const lost = await mcp.request("tools/call", { name: "update_note", arguments: { id: "nope", note: "x" } });
   check(lost.isError && /No such note/.test(mcp.textOf(lost)), "update_note on an unknown id", lost);
   step("add_marker and update_note, with Undo in the window");

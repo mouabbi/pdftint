@@ -14,7 +14,7 @@ import { openPdf, currentBook, listBooks, getBook } from "../book.js";
 import { currentPage, goTo } from "../viewer/pages.js";
 import { applyTheme } from "./theme.js";
 import { isPanelOpen, openPanel } from "./panel.js";
-import { addNote, addQuote, changeNote, getNote, restoreNote, notesReady, scanText, listNotes } from "./notes.js";
+import { addNote, addQuote, changeNote, getNote, notesReady, scanText, listNotes } from "./notes.js";
 import { showNote } from "./marks.js";
 import { currentSelection } from "./selection.js";
 import { reopen, setPathOpener } from "./library.js";
@@ -294,9 +294,16 @@ async function updateNoteTool(args) {
 
 // Undo, unless the note was changed again or deleted since (then the newer words stay).
 async function undoChange(old, changed) {
-  if (state.bookId !== old.book) return void restoreNote(old); // its book was closed since
-  if (getNote(old.id)?.updated !== changed.updated) return toast("The note was changed again since: it stays as it is.");
-  changeNote(old.id, { note: old.note, color: old.color });
+  let ok;
+  if (state.bookId === old.book) {
+    await notesReady();
+    ok = getNote(old.id)?.updated === changed.updated && (await changeNote(old.id, { note: old.note, color: old.color }));
+  } else { // its book was closed since: the stored note is compared
+    ok = await db.update("notes", old.id, (now) =>
+      now?.updated === changed.updated ? { ...now, note: old.note, color: old.color, updated: Date.now() } : undefined);
+    if (ok) window.dispatchEvent(new CustomEvent("pdftint:notes", { detail: { book: old.book, change: "update", id: old.id, page: old.page } }));
+  }
+  if (!ok) toast("The note was changed or deleted since: it stays as it is.");
 }
 
 function setTheme(args) {
